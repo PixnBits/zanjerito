@@ -3,8 +3,9 @@
 # unless ZAN_ALLOW_WRITES=1. An existing install may already have writes on; this example
 # leaves them off.
 
-# Controller base URL. Required. --switch refuses this placeholder.
-ZAN_API=http://CONTROLLER_HOST:8080
+# Controller base URL. The daemon also serves loopback; this panel uses that.
+# --switch refuses the old placeholder http://CONTROLLER_HOST:8080.
+ZAN_API=http://127.0.0.1:8080
 
 # Set to 1 to permit STOP, pause, and resume (the three POSTs).
 # ZAN_ALLOW_WRITES=1

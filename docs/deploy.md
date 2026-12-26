@@ -40,7 +40,7 @@ Writes:
 
 Edit `zanjerito.env` — set `LISTEN` to **this Pi’s LAN address** (not `0.0.0.0`), e.g. `192.0.2.10:8080`. `DRIVER=gpiocdev` on the Pi (post-cutover). `fake` for laptop. `dualrun` / rollback: [cutover.md](./cutover.md).
 
-If that address is not assigned yet when the unit starts, the process keeps running schedules and valves and retries the API bind in the background (1s, doubling, capped at 30s). Logs show `address not yet available` until the address appears; then the kiosk/phone can connect.
+If that address is not assigned yet when the unit starts, the process keeps running schedules and valves, serves the API on `127.0.0.1` at the same port, and retries the LAN bind in the background (1s, doubling, capped at 30s). Logs show `address not yet available` until the LAN address appears. The on-box kiosk uses loopback; the phone can connect once the LAN address is up.
 
 Automatic rain pause reads `rain.local.json` beside `config.json` (or the path in `ZANJERITO_RAIN_CONFIG`). The install script does not write it. Copy `config/rain.local.example.json`, replace `<GAUGE_ID>`, and do not commit the local file. See the README section "Automatic rain pause".
 

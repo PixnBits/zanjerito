@@ -158,7 +158,7 @@ else
     say_run install -d "$env_dir"
     say_run install -m 644 "$SCRIPT_DIR/zan-kiosk.default.example" "$env_dst"
     if [ "$DRY" -eq 0 ]; then
-        printf 'wrote %s (edit ZAN_API)\n' "$env_dst"
+        printf 'wrote %s (ZAN_API defaults to http://127.0.0.1:8080)\n' "$env_dst"
     fi
 fi
 
@@ -188,7 +188,7 @@ fi
 if [ "$SWITCH" -eq 0 ]; then
     printf 'Installed under %s. The unit is not enabled.\n' "$PREFIX"
     printf 'Next:\n'
-    printf '  1. Edit /etc/default/zan-kiosk and replace ZAN_API.\n'
+    printf '  1. /etc/default/zan-kiosk ships ZAN_API=http://127.0.0.1:8080 (loopback).\n'
     printf '  2. Writes stay off until ZAN_ALLOW_WRITES=1.\n'
     printf '  3. %s --switch    (next boot)\n' "$0"
     printf '     %s --switch --now\n' "$0"
