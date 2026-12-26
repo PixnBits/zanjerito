@@ -35,6 +35,10 @@ typedef struct {
 #define ZK_KIOSK_VERSION "dev"
 #endif
 
+/* Interface name safe to pass as a tool argument. Rejects empty, leading '.',
+ * leading '-', and anything outside a short name. */
+int zk_diag_ifname_ok(const char *s);
+
 /* 0 on a parsed result. -1 when out is NULL. NULL inputs count as absent.
  * A down interface forces connected off and drops signal and rate. */
 int zk_diag_parse(const zk_diag_text_t *in, zk_diag_net_t *out);

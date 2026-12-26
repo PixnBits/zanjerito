@@ -2,6 +2,7 @@
 #include "zk_test.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int field_has(const zk_diag_net_t *n, const char *needle)
@@ -313,6 +314,81 @@ static void test_format(void)
     TEQ_S(v.lan, "No address");
 }
 
+/* Heap copy sized to the text plus its NUL, so a step past the end is visible. */
+static void parse_addr_heap(const char *text, zk_diag_net_t *n)
+{
+    zk_diag_text_t in;
+    size_t len;
+    char *buf;
+
+    len = strlen(text);
+    buf = malloc(len + 1);
+    TCHECK(buf != NULL, "alloc");
+    if (!buf) {
+        return;
+    }
+    memcpy(buf, text, len + 1);
+    memset(&in, 0, sizeof in);
+    in.ip_addr = buf;
+    TEQ_I(zk_diag_parse(&in, n), 0);
+    free(buf);
+}
+
+static void test_ifname(void)
+{
+    printf("case ifname\n");
+    TEQ_I(zk_diag_ifname_ok("wlan0"), 1);
+    TEQ_I(zk_diag_ifname_ok("eth0"), 1);
+    TEQ_I(zk_diag_ifname_ok("wlan-0"), 1);
+    TEQ_I(zk_diag_ifname_ok("-wlan0"), 0);
+    TEQ_I(zk_diag_ifname_ok("--help"), 0);
+    TEQ_I(zk_diag_ifname_ok(".hidden"), 0);
+    TEQ_I(zk_diag_ifname_ok(""), 0);
+    TEQ_I(zk_diag_ifname_ok(NULL), 0);
+    TEQ_I(zk_diag_ifname_ok("wlan0wlan0wlan0"), 1);
+    TEQ_I(zk_diag_ifname_ok("wlan0wlan0wlan0x"), 0);
+}
+
+static void test_gateway_line(void)
+{
+    zk_diag_text_t in;
+    zk_diag_net_t n;
+    char gw[32];
+    const char *later = "default dev eth0\n198.51.100.0/24 via 198.51.100.9 dev eth0\n";
+    const char *own = "default via 192.0.2.1 dev eth0\n198.51.100.0/24 via 198.51.100.9 dev eth0\n";
+
+    printf("case gateway line\n");
+    gw[0] = 'x';
+    TEQ_I(zk_diag_gateway(later, gw, sizeof gw), 0);
+    TEQ_S(gw, "");
+    memset(&in, 0, sizeof in);
+    in.ip_route = later;
+    TEQ_I(zk_diag_parse(&in, &n), 0);
+    TEQ_I(n.has_route, 1);
+    TEQ_I(zk_diag_gateway(own, gw, sizeof gw), 1);
+    TEQ_S(gw, "192.0.2.1");
+}
+
+static void test_addr_ends(void)
+{
+    zk_diag_net_t n;
+
+    printf("case truncated inet\n");
+    parse_addr_heap("2: wlan0    inet ", &n);
+    TEQ_I(n.n_addr, 0);
+    parse_addr_heap("2: wlan0    inet", &n);
+    TEQ_I(n.n_addr, 0);
+    parse_addr_heap("2: wlan0    inet6 ", &n);
+    TEQ_I(n.n_addr, 0);
+    parse_addr_heap("2: wlan0    inet6", &n);
+    TEQ_I(n.n_addr, 0);
+    parse_addr_heap("2: wlan0    inet 192.0.2.10/24 inet ", &n);
+    TEQ_I(n.n_addr, 1);
+    if (n.n_addr == 1) {
+        TEQ_S(n.addr[0], "192.0.2.10");
+    }
+}
+
 int main(void)
 {
     test_null();
@@ -322,5 +398,8 @@ int main(void)
     test_no_address();
     test_multiple();
     test_format();
+    test_ifname();
+    test_gateway_line();
+    test_addr_ends();
     return zk_test_report("diag");
 }

@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "zk_diag.h"
 
 #include "zk_copy.h"
@@ -78,21 +79,10 @@ static void copy_cap(char *dst, size_t cap, const char *src)
     dst[n] = 0;
 }
 
+/* A leading '-' would be a tool flag. The checker rejects it. */
 static int ifname_ok(const char *s)
 {
-    size_t n = 0;
-    if (!s || s[0] == 0 || s[0] == '.') {
-        return 0;
-    }
-    for (; s[n]; n++) {
-        char c = s[n];
-        int ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' ||
-                 c == '_' || c == '-';
-        if (!ok || n >= 15) {
-            return 0;
-        }
-    }
-    return 1;
+    return zk_diag_ifname_ok(s);
 }
 
 static int ipv4_literal(const char *s)
@@ -238,7 +228,7 @@ static int pick_wifi(char *dst, size_t cap)
 
 /* Drain and wait. Returns the child exit code, 127 when the program is missing,
  * or -1 on a timeout, a halt, or a signal. out may be NULL. */
-static int run_capture(char *const argv[], char *out, size_t cap, int timeout_ms)
+static int run_capture(const char *file, char *const argv[], char *out, size_t cap, int timeout_ms)
 {
     int pfd[2] = {-1, -1};
     int devnull = -1;
@@ -253,10 +243,10 @@ static int run_capture(char *const argv[], char *out, size_t cap, int timeout_ms
     if (out && cap) {
         out[0] = 0;
     }
-    if (!argv || !argv[0] || halted()) {
+    if (!file || !file[0] || !argv || !argv[0] || halted()) {
         return -1;
     }
-    if (pipe(pfd) != 0) {
+    if (pipe2(pfd, O_CLOEXEC) != 0) {
         return 127;
     }
     devnull = open("/dev/null", O_RDWR | O_CLOEXEC);
@@ -274,7 +264,7 @@ static int run_capture(char *const argv[], char *out, size_t cap, int timeout_ms
     if (devnull > 2) {
         posix_spawn_file_actions_addclose(&fa, devnull);
     }
-    rc = posix_spawnp(&pid, argv[0], &fa, NULL, argv, environ);
+    rc = posix_spawn(&pid, file, &fa, NULL, argv, environ);
     posix_spawn_file_actions_destroy(&fa);
     close(pfd[1]);
     pfd[1] = -1;
@@ -389,6 +379,26 @@ static int run_capture(char *const argv[], char *out, size_t cap, int timeout_ms
     }
     return -1;
 }
+
+/* Absolute paths only. systemd's PATH is not searched. 127 means every candidate was missing. */
+static int run_bins(const char *const *bins, char *const argv[], char *out, size_t cap, int timeout_ms)
+{
+    int i;
+    if (!bins || halted()) {
+        return halted() ? -1 : 127;
+    }
+    for (i = 0; bins[i]; i++) {
+        int rc = run_capture(bins[i], argv, out, cap, timeout_ms);
+        if (rc != 127 || halted()) {
+            return rc;
+        }
+    }
+    return 127;
+}
+
+static const char *const k_iw_bins[] = {"/usr/sbin/iw", "/sbin/iw", "/usr/bin/iw", "/bin/iw", NULL};
+static const char *const k_ip_bins[] = {"/usr/sbin/ip", "/sbin/ip", "/usr/bin/ip", "/bin/ip", NULL};
+static const char *const k_ping_bins[] = {"/usr/bin/ping", "/bin/ping", "/usr/sbin/ping", "/sbin/ping", NULL};
 
 static int read_int_dot(const char **pp, int *out)
 {
@@ -684,7 +694,7 @@ static void collect(char *http_buf)
         }
         if (!halted()) {
             char *argv[] = {"iw", "dev", ifname, "link", NULL};
-            int rc = run_capture(argv, iw, sizeof iw, CMD_MS);
+            int rc = run_bins(k_iw_bins, argv, iw, sizeof iw, CMD_MS);
             if (rc == 127 || (strstr(iw, "Not connected") == NULL && strstr(iw, "Connected") == NULL)) {
                 synth_link(ifname, iw, sizeof iw);
             }
@@ -695,14 +705,14 @@ static void collect(char *http_buf)
     }
     {
         char *argv[] = {"ip", "-4", "-o", "addr", NULL};
-        run_capture(argv, addr, sizeof addr, CMD_MS);
+        run_bins(k_ip_bins, argv, addr, sizeof addr, CMD_MS);
     }
     if (halted()) {
         goto done;
     }
     {
         char *argv[] = {"ip", "-4", "route", NULL};
-        run_capture(argv, route, sizeof route, CMD_MS);
+        run_bins(k_ip_bins, argv, route, sizeof route, CMD_MS);
     }
     if (halted()) {
         goto done;
@@ -714,7 +724,7 @@ static void collect(char *http_buf)
     ex.gateway = -1;
     if (net.has_route && zk_diag_gateway(route, gw, sizeof gw) == 1 && ipv4_literal(gw)) {
         char *argv[] = {"ping", "-c", "1", "-W", "1", gw, NULL};
-        int rc = run_capture(argv, NULL, 0, CMD_MS);
+        int rc = run_bins(k_ping_bins, argv, NULL, 0, CMD_MS);
         if (rc == 0) {
             ex.gateway = 1;
         } else if (rc == 127) {

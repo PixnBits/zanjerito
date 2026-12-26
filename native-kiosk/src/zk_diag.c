@@ -3,6 +3,23 @@
 #include <stdio.h>
 #include <string.h>
 
+int zk_diag_ifname_ok(const char *s)
+{
+    size_t n = 0;
+    if (!s || s[0] == 0 || s[0] == '.' || s[0] == '-') {
+        return 0;
+    }
+    for (; s[n]; n++) {
+        char c = s[n];
+        int ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' ||
+                 c == '_' || c == '-';
+        if (!ok || n >= 15) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int is_space(char c)
 {
     return c == ' ' || c == '\t' || c == '\n' || c == '\r';
@@ -214,12 +231,23 @@ static void take_addrs(const char *s, zk_diag_net_t *out)
         char ip[ZK_DIAG_ADDR_LEN];
         int rc;
         p += 5;
+        /* A cut-off "inet " leaves p on the terminator. Do not step past it. */
+        if (*p == 0) {
+            break;
+        }
         rc = take_ipv4(p, ip, sizeof ip, &end);
         if (rc == 1 && out->n_addr < ZK_DIAG_ADDR_MAX) {
             memcpy(out->addr[out->n_addr], ip, sizeof out->addr[0]);
             out->n_addr++;
         }
-        p = (rc == 1 || rc == 2) && end ? end : p + 1;
+        if ((rc == 1 || rc == 2) && end) {
+            p = end;
+            continue;
+        }
+        if (*p == 0) {
+            break;
+        }
+        p++;
     }
 }
 
@@ -297,6 +325,26 @@ int zk_diag_parse(const zk_diag_text_t *in, zk_diag_net_t *out)
     return 0;
 }
 
+/* needle must sit entirely inside [start, end). */
+static const char *find_in_line(const char *start, const char *end, const char *needle)
+{
+    size_t n;
+    const char *p;
+    if (!start || !end || !needle || end < start) {
+        return NULL;
+    }
+    n = strlen(needle);
+    if (n == 0) {
+        return NULL;
+    }
+    for (p = start; (size_t)(end - p) >= n; p++) {
+        if (memcmp(p, needle, n) == 0) {
+            return p;
+        }
+    }
+    return NULL;
+}
+
 int zk_diag_gateway(const char *ip_route, char *dst, size_t cap)
 {
     const char *p = ip_route;
@@ -312,7 +360,15 @@ int zk_diag_gateway(const char *ip_route, char *dst, size_t cap)
         while (*line == ' ' || *line == '\t') {
             line++;
         }
-        if (token_is(line, "default") && (via = strstr(line, " via ")) != NULL) {
+        {
+            const char *nl = line;
+            while (*nl && *nl != '\n') {
+                nl++;
+            }
+            /* "via" on a later route must not supply the default gateway. */
+            via = find_in_line(line, nl, " via ");
+        }
+        if (token_is(line, "default") && via != NULL) {
             const char *end = NULL;
             char ip[ZK_DIAG_ADDR_LEN];
             via += 5;
