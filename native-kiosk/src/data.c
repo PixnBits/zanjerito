@@ -1,6 +1,7 @@
 #include "data.h"
 
 #include "zk_actions.h"
+#include "zk_diag.h"
 #include "zk_http.h"
 
 #include <errno.h>
@@ -342,6 +343,7 @@ static void poll_kiosk(char *buf)
     remember_kiosk(&k, mono_ms());
     arm_wake_locked();
     pthread_mutex_unlock(&g_mu);
+    zk_diag_live_note_ok(k.version);
     call_platform_wake();
 }
 

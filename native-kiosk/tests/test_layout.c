@@ -65,7 +65,7 @@ static void check_targets(enum zk_screen sc, const zk_layout_in *in, const char 
         TCHECK(r.x >= 0 && r.y >= 0 && r.x + r.w <= ZK_SCREEN_W && r.y + r.h <= ZK_SCREEN_H,
                "%s id=%d outside %d,%d %dx%d", tag, (int)t[i].id, r.x, r.y, r.w, r.h);
         TCHECK(short_side(r) >= ZK_MIN_TAP, "%s id=%d short %d", tag, (int)t[i].id, short_side(r));
-        if (sc == ZK_SCREEN_HOME || sc == ZK_SCREEN_SCHEDULES) {
+        if (sc == ZK_SCREEN_HOME || sc == ZK_SCREEN_SCHEDULES || sc == ZK_SCREEN_DIAGNOSTICS) {
             TCHECK(short_side(r) >= 96, "%s id=%d short %d < 96", tag, (int)t[i].id, short_side(r));
         }
         TEQ_I((int)zk_hit_test(t, n, r.x, r.y), (int)t[i].id);
@@ -92,7 +92,8 @@ static void test_every_screen(void)
 {
     static const enum zk_screen screens[] = {
         ZK_SCREEN_HOME,           ZK_SCREEN_SHEET_RUN, ZK_SCREEN_SHEET_ANYWAY,
-        ZK_SCREEN_SHEET_STOP_STATION, ZK_SCREEN_SHEET_STOP_ALL, ZK_SCREEN_SHEET_OVERLAP, ZK_SCREEN_SCHEDULES};
+        ZK_SCREEN_SHEET_STOP_STATION, ZK_SCREEN_SHEET_STOP_ALL, ZK_SCREEN_SHEET_OVERLAP, ZK_SCREEN_SCHEDULES,
+        ZK_SCREEN_DIAGNOSTICS};
     static const int counts[] = {0, 1, 4, 5, 6, 8};
     int s, c, paused, offline, overlap, minutes;
     for (s = 0; s < (int)(sizeof screens / sizeof screens[0]); s++) {
@@ -111,6 +112,7 @@ static void test_every_screen(void)
                             in.minutes = minutes;
                             in.sched_cached = paused;
                             in.n_schedules = minutes > 1 ? 3 : 1;
+                            in.details = offline ? 1 : 0;
                             snprintf(tag, sizeof tag, "sc=%d n=%d p=%d off=%d ov=%d m=%d", (int)screens[s],
                                      counts[c], paused, offline, overlap, minutes);
                             check_targets(screens[s], &in, tag);
@@ -242,6 +244,7 @@ static void test_bar_and_sheets(void)
     TCHECK(has_id(t, n, ZK_TARGET_PAUSE), "pause");
     TCHECK(has_id(t, n, ZK_TARGET_SCHEDULES), "schedules");
     TCHECK(has_id(t, n, ZK_TARGET_STOP), "stop");
+    TCHECK(!has_id(t, n, ZK_TARGET_DETAILS), "online home has no details");
     TEQ_I((int)zk_hit_test(t, n, 76, 412), (int)ZK_TARGET_SCHEDULES);
     TCHECK(!has_id(t, n, ZK_TARGET_HERO), "hero is not a target until overlap");
     in.overlap = 1;
@@ -255,9 +258,12 @@ static void test_bar_and_sheets(void)
 
     in.paused = 0;
     in.offline = 1;
+    in.details = 1;
     n = zk_layout_targets(ZK_SCREEN_HOME, &in, t, 32);
-    TEQ_I(n, 1);
+    TEQ_I(n, 2);
     TCHECK(has_id(t, n, ZK_TARGET_STOP), "offline STOP");
+    TCHECK(has_id(t, n, ZK_TARGET_DETAILS), "offline details");
+    check_targets(ZK_SCREEN_HOME, &in, "offline details");
     TCHECK(!has_id(t, n, ZK_TARGET_TILE0), "offline tiles are not targets");
     TCHECK(!has_id(t, n, ZK_TARGET_PAUSE), "offline pause is not a target");
     TCHECK(!has_id(t, n, ZK_TARGET_SCHEDULES), "offline schedules with no cache");
@@ -267,6 +273,7 @@ static void test_bar_and_sheets(void)
     TCHECK(has_id(t, n, ZK_TARGET_STOP), "offline STOP stays");
     TCHECK(!has_id(t, n, ZK_TARGET_PAUSE), "offline pause stays disabled");
     in.sched_cached = 0;
+    in.details = 0;
 
     in.offline = 0;
     in.minutes = 1;
@@ -420,8 +427,10 @@ static void test_schedules_layout(void)
     n = zk_layout_targets(ZK_SCREEN_SCHEDULES, &in, t, 32);
     TCHECK(has_id(t, n, ZK_TARGET_STOP) && has_id(t, n, ZK_TARGET_HOME), "schedules bar");
     TCHECK(has_id(t, n, ZK_TARGET_PAUSE) && !has_id(t, n, ZK_TARGET_SCHED_NEXT), "two programs have no Next");
+    TCHECK(has_id(t, n, ZK_TARGET_DIAG), "schedules diagnostics");
     TCHECK(!has_id(t, n, ZK_TARGET_SCHEDULES) && !has_id(t, n, ZK_TARGET_TILE0), "no home entry or tiles");
     TEQ_I((int)zk_hit_test(t, n, 76, 412), (int)ZK_TARGET_HOME);
+    TEQ_I((int)zk_hit_test(t, n, 340, 288), (int)ZK_TARGET_DIAG);
     TEQ_I((int)zk_hit_test(t, n, 582, 280), (int)ZK_TARGET_NONE);
     TEQ_I(zk_layout_hit_is_stop(ZK_SCREEN_SCHEDULES, &in, 594, 412), 1);
     TEQ_I(zk_layout_hit_is_stop(ZK_SCREEN_SCHEDULES, &in, 76, 412), 0);
@@ -443,6 +452,15 @@ static void test_schedules_layout(void)
     TCHECK(has_id(t, n, ZK_TARGET_HOME) && has_id(t, n, ZK_TARGET_STOP), "offline schedules can go home");
     TCHECK(has_id(t, n, ZK_TARGET_SCHED_NEXT), "offline browse stays live");
     TCHECK(!has_id(t, n, ZK_TARGET_PAUSE), "offline pause is not a target on the list");
+    TCHECK(has_id(t, n, ZK_TARGET_DIAG), "offline schedules keep diagnostics");
+    {
+        const zk_target *d = find_id(t, n, ZK_TARGET_DIAG);
+        const zk_target *nx = find_id(t, n, ZK_TARGET_SCHED_NEXT);
+        TCHECK(d && nx, "diag and next");
+        if (d && nx) {
+            TEQ_I(nx->rect.x - (d->rect.x + d->rect.w), ZK_GAP_MIN);
+        }
+    }
     in.n_schedules = 2;
 
     in.offline = 0;
@@ -469,6 +487,19 @@ static void test_schedules_layout(void)
     in.minutes = 6;
     n = zk_layout_targets(ZK_SCREEN_SHEET_RUN, &in, t, 32);
     TCHECK(!has_id(t, n, ZK_TARGET_SCHEDULES) && !has_id(t, n, ZK_TARGET_HOME), "sheet covers schedules");
+
+    memset(&in, 0, sizeof in);
+    in.n_stations = 4;
+    n = zk_layout_targets(ZK_SCREEN_DIAGNOSTICS, &in, t, 32);
+    TCHECK(has_id(t, n, ZK_TARGET_STOP) && has_id(t, n, ZK_TARGET_HOME) && has_id(t, n, ZK_TARGET_PAUSE), "diag bar");
+    TCHECK(!has_id(t, n, ZK_TARGET_DIAG) && !has_id(t, n, ZK_TARGET_DETAILS), "diag screen has no entry");
+    TEQ_I(zk_layout_hit_is_stop(ZK_SCREEN_DIAGNOSTICS, &in, 594, 412), 1);
+    check_targets(ZK_SCREEN_DIAGNOSTICS, &in, "diagnostics");
+    in.offline = 1;
+    in.details = 1;
+    n = zk_layout_targets(ZK_SCREEN_DIAGNOSTICS, &in, t, 32);
+    TCHECK(has_id(t, n, ZK_TARGET_STOP) && has_id(t, n, ZK_TARGET_HOME), "offline diag bar");
+    TCHECK(!has_id(t, n, ZK_TARGET_PAUSE) && !has_id(t, n, ZK_TARGET_DETAILS), "offline diag locks pause");
 }
 
 static void test_stop_pending_targets(void)

@@ -7,6 +7,7 @@
 #include "ui.h"
 #include "zk_boot.h"
 #include "zk_console.h"
+#include "zk_diag.h"
 #include "zk_fb.h"
 #include "zk_png.h"
 #include "zk_power.h"
@@ -482,6 +483,7 @@ int main(int argc, char **argv)
     int rc = 0;
     int init_rc;
     int data_on = 0;
+    int diag_on = 0;
     zk_app_t app;
     zk_platform_opts_t opts;
 
@@ -775,6 +777,9 @@ int main(int argc, char **argv)
             goto out;
         }
         data_on = 1;
+        if (api && api[0] && !(fixture && fixture[0]) && zk_diag_live_start(api) == 0) {
+            diag_on = 1;
+        }
     }
 
     while (!g_stop) {
@@ -858,6 +863,9 @@ out:
     /* Restore the panel first. zk_data_stop() joins threads and can wait on an
      * in-flight request, which must not delay the brightness restore. */
     power_shutdown_now();
+    if (diag_on) {
+        zk_diag_live_stop();
+    }
     if (data_on) {
         zk_data_stop();
     }

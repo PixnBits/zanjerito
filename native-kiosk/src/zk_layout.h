@@ -46,6 +46,16 @@
 #define ZK_RAIN_Y 264
 #define ZK_RAIN_W 328
 #define ZK_RAIN_H 64
+/* Schedules list: beside the phone note, 12 px clear of Next. */
+#define ZK_DIAG_BTN_X 292
+#define ZK_DIAG_BTN_Y 240
+#define ZK_DIAG_BTN_W 96
+#define ZK_DIAG_BTN_H 96
+/* Home, only while the hero says the controller cannot be reached. */
+#define ZK_DETAILS_X 28
+#define ZK_DETAILS_Y 248
+#define ZK_DETAILS_W 148
+#define ZK_DETAILS_H 96
 /* 2-line hero label box (padding 22/18). Retry tick repaints this. */
 #define ZK_LABEL_X 38
 #define ZK_LABEL_Y 34
@@ -71,7 +81,8 @@ enum zk_screen {
     ZK_SCREEN_SHEET_STOP_STATION, /* running tile; no per-station stop */
     ZK_SCREEN_SHEET_STOP_ALL,
     ZK_SCREEN_SHEET_OVERLAP,
-    ZK_SCREEN_SCHEDULES
+    ZK_SCREEN_SCHEDULES,
+    ZK_SCREEN_DIAGNOSTICS
 };
 
 enum zk_sheet {
@@ -103,7 +114,9 @@ enum zk_target_id {
     ZK_TARGET_OK,
     ZK_TARGET_SCHEDULES,
     ZK_TARGET_HOME,
-    ZK_TARGET_SCHED_NEXT
+    ZK_TARGET_SCHED_NEXT,
+    ZK_TARGET_DIAG,
+    ZK_TARGET_DETAILS
 };
 
 enum zk_target_kind {
@@ -133,6 +146,7 @@ typedef struct {
     int minutes; /* stepper; minus is live only above 1 */
     int sched_cached; /* a schedules snapshot is already in hand, even if empty */
     int n_schedules;
+    int details; /* 1 when the hero says the controller cannot be reached */
 } zk_layout_in;
 
 typedef struct {

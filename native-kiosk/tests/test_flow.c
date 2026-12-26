@@ -562,6 +562,13 @@ static void test_tile_tap_never_runs(void)
     zk_flow_tap(ZK_TARGET_SCHED_NEXT, &tile, &o);
     TEQ_I((int)o.effect, (int)ZK_TAP_SCHED_NEXT);
     TCHECK(o.effect != ZK_TAP_SUBMIT_RUN && o.effect != ZK_TAP_SUBMIT_STOP, "next posted");
+    zk_flow_tap(ZK_TARGET_DIAG, &tile, &o);
+    TEQ_I((int)o.effect, (int)ZK_TAP_OPEN_DIAG);
+    TCHECK(o.effect != ZK_TAP_SUBMIT_RUN && o.effect != ZK_TAP_SUBMIT_STOP, "diagnostics posted");
+    TCHECK(o.effect != ZK_TAP_SUBMIT_PAUSE && o.effect != ZK_TAP_SUBMIT_RESUME, "diagnostics posted a pause");
+    zk_flow_tap(ZK_TARGET_DETAILS, &tile, &o);
+    TEQ_I((int)o.effect, (int)ZK_TAP_OPEN_DIAG);
+    TCHECK(o.effect != ZK_TAP_SUBMIT_RUN && o.effect != ZK_TAP_SUBMIT_STOP, "details posted");
     TEQ_I(zk_flow_debounce_ok(0, 1000), 1);
     TEQ_I(zk_flow_debounce_ok(1000, 1299), 0);
     TEQ_I(zk_flow_debounce_ok(1000, 1300), 1);
@@ -1013,6 +1020,8 @@ static void test_idle_home(void)
     TEQ_I(zk_flow_idle_returns_home(ZK_SCREEN_HOME, 120000), 0);
     TEQ_I(zk_flow_idle_returns_home(ZK_SCREEN_SCHEDULES, 59999), 0);
     TEQ_I(zk_flow_idle_returns_home(ZK_SCREEN_SCHEDULES, 60000), 1);
+    TEQ_I(zk_flow_idle_returns_home(ZK_SCREEN_DIAGNOSTICS, 59999), 0);
+    TEQ_I(zk_flow_idle_returns_home(ZK_SCREEN_DIAGNOSTICS, 60000), 1);
     TEQ_I(zk_flow_idle_returns_home(ZK_SCREEN_SHEET_RUN, 60000), 1);
     TEQ_I(zk_flow_idle_returns_home(ZK_SCREEN_SHEET_ANYWAY, 60000), 1);
     TEQ_I(zk_flow_idle_returns_home(ZK_SCREEN_SHEET_STOP_STATION, 60000), 1);

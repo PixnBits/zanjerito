@@ -62,6 +62,10 @@ void zk_flow_tap(enum zk_target_id id, const zk_flow_tile_t *tile, zk_flow_out_t
     case ZK_TARGET_SCHED_NEXT:
         out->effect = ZK_TAP_SCHED_NEXT;
         break;
+    case ZK_TARGET_DIAG:
+    case ZK_TARGET_DETAILS:
+        out->effect = ZK_TAP_OPEN_DIAG;
+        break;
     default:
         break;
     }
@@ -82,6 +86,7 @@ static int idle_screen(enum zk_screen screen)
 {
     switch (screen) {
     case ZK_SCREEN_SCHEDULES:
+    case ZK_SCREEN_DIAGNOSTICS:
     case ZK_SCREEN_SHEET_RUN:
     case ZK_SCREEN_SHEET_ANYWAY:
     case ZK_SCREEN_SHEET_STOP_STATION:

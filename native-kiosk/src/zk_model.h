@@ -151,6 +151,7 @@ typedef struct {
     zk_kiosk_station_t stations[ZK_MAX_STATIONS];
     int n_stations;
     zk_kiosk_soil_t soil;
+    char version[32]; /* daemon build string; empty when the key is absent */
 } zk_kiosk_t;
 
 typedef struct {

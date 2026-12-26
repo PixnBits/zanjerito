@@ -136,6 +136,9 @@ func TestKioskIdle(t *testing.T) {
 	if got["phase"] != "Idle" || got["lockout"] != false || got["timezone"] != "America/Phoenix" {
 		t.Fatalf("status %v", got)
 	}
+	if got["version"] != "dev" {
+		t.Fatalf("version %v", got["version"])
+	}
 	if got["run"] != nil {
 		t.Fatalf("run %v", got["run"])
 	}

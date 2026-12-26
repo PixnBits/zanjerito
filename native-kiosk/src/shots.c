@@ -3,6 +3,7 @@
 #include "data.h"
 #include "platform.h"
 #include "ui.h"
+#include "zk_diag.h"
 #include "zk_flow.h"
 #include "zk_layout.h"
 
@@ -85,6 +86,8 @@ static const shot_t k_shots[] = {
     {"dc-icon-meadow-6", "C-icon-meadow-6.png", ZK_SCREEN_HOME, 0, -1, 0, 0, -1, 0, -1},
     {"dc-icon-w-4", "C-icon-w-4.png", ZK_SCREEN_HOME, 0, -1, 0, 0, -1, 0, -1},
     {"dc-icon-w-6", "C-icon-w-6.png", ZK_SCREEN_HOME, 0, -1, 0, 0, -1, 0, -1},
+    {"dc-idle-4", "C-diagnostics.png", ZK_SCREEN_DIAGNOSTICS, 0, -1, 0, 0, -1, 0, -1},
+    {"dc-offline-6", "C-offline-details.png", ZK_SCREEN_HOME, 0, -1, 1, 0, -1, 0, -1},
 };
 
 static int join2(char *dst, size_t cap, const char *a, const char *b)
@@ -98,6 +101,25 @@ static int join2(char *dst, size_t cap, const char *a, const char *b)
         return -1;
     }
     return 0;
+}
+
+/* Documentation addresses only. Shots do not read the host network. */
+static void canned_diag(void)
+{
+    zk_diag_view_t v;
+    memset(&v, 0, sizeof v);
+    snprintf(v.wifi, sizeof v.wifi, "Up, connected");
+    snprintf(v.signal, sizeof v.signal, "-42 dBm");
+    snprintf(v.rate, sizeof v.rate, "72.2 Mbit/s");
+    snprintf(v.address, sizeof v.address, "192.0.2.10, 198.51.100.20");
+    snprintf(v.gateway, sizeof v.gateway, "Reachable");
+    snprintf(v.loopback, sizeof v.loopback, "Answers");
+    snprintf(v.lan, sizeof v.lan, "Answers");
+    snprintf(v.last_poll, sizeof v.last_poll, "3:04 PM");
+    snprintf(v.uptime, sizeof v.uptime, "1d 2h");
+    snprintf(v.kiosk_ver, sizeof v.kiosk_ver, "dev");
+    snprintf(v.daemon_ver, sizeof v.daemon_ver, "dev");
+    zk_diag_live_debug_set(&v);
 }
 
 static int one_shot(const char *root, const char *outdir, const shot_t *sc)
@@ -115,6 +137,7 @@ static int one_shot(const char *root, const char *outdir, const shot_t *sc)
         fprintf(stderr, "shots: %s: not a directory\n", fix);
         return -1;
     }
+    zk_diag_live_debug_set(NULL);
     zk_data_stop();
     memset(&app, 0, sizeof app);
     app.fixture_dir = fix;
@@ -130,6 +153,9 @@ static int one_shot(const char *root, const char *outdir, const shot_t *sc)
     zk_ui_debug_set_minutes(sc->minutes);
     zk_ui_debug_set_sched(sc->sched_i);
     zk_ui_debug_set_stop(sc->stop_phase);
+    if (strcmp(sc->file, "C-diagnostics.png") == 0) {
+        canned_diag();
+    }
     zk_ui_refresh();
     if (zk_snapshot_png(out) != 0) {
         fprintf(stderr, "shots: write failed %s\n", out);
@@ -138,6 +164,7 @@ static int one_shot(const char *root, const char *outdir, const shot_t *sc)
     zk_ui_debug_set_stop(-1);
     zk_data_debug_force_stale(0);
     zk_data_debug_force_needs_update(0);
+    zk_diag_live_debug_set(NULL);
     return 0;
 }
 
