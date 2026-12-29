@@ -190,6 +190,21 @@ static void test_full_and_nulls(void)
     TEQ_I(zk_station_soil_percent(&k, 0), 58);
 }
 
+static void test_station_title_fallback(void)
+{
+    zk_kiosk_t k;
+    const char *json = "{\"stations\":[{},"
+                       "{\"id\":\"az01\",\"title\":\"\\u82b1\\u56ed\"},"
+                       "{\"id\":\"\\u82b1\",\"title\":\"\\ud83d\\udca7\"},"
+                       "{\"id\":\"az03\",\"title\":\"Jard\\u00edn\"}]}";
+    TEQ_I(zk_parse_kiosk(json, &k), ZK_OK);
+    TEQ_I(k.n_stations, 3);
+    TEQ_S(k.stations[0].title, "az01");
+    TEQ_S(k.stations[1].title, "Station 2");
+    TEQ_S(k.stations[1].id, "");
+    TEQ_S(k.stations[2].title, "Jard\u00edn");
+}
+
 static void test_show_vs_totals(void)
 {
     zk_kiosk_t k;
@@ -395,6 +410,7 @@ int main(void)
         parse_scenario(scen[i]);
     }
     test_full_and_nulls();
+    test_station_title_fallback();
     test_show_vs_totals();
     test_show_bars_false();
     test_schedule_name_ignores_notes();
