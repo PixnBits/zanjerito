@@ -9,6 +9,8 @@ typedef struct {
 } zk_actions_t;
 
 int zk_action_stop(const zk_actions_t *a, int *http_status);
+/* Same POST. timeout_ms <= 0 uses the 5000 ms stop timeout. */
+int zk_action_stop_ms(const zk_actions_t *a, int timeout_ms, int *http_status);
 int zk_action_pause(const zk_actions_t *a, const char *body, int *http_status);
 int zk_action_resume(const zk_actions_t *a, int *http_status);
 /* body is "<station-id>\\n{durationSec JSON}". The id is not sent in the JSON. */

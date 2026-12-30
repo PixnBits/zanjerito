@@ -3,6 +3,11 @@
 # boot target unless --switch is passed. Never stops or restarts the
 # irrigation daemon.
 #
+# Also installs /etc/sudoers.d/zan-kiosk-power (mode 0440) so user pi can
+# run only "systemctl reboot" and "systemctl poweroff". Re-running replaces
+# that file. Rollback does not remove it. The unit stays disabled until
+# --switch.
+#
 #   --dry-run   print actions, write nothing, do not run systemctl
 #   --switch    also set multi-user, disable lightdm, enable zan-kiosk
 #   --now       with --switch: stop lightdm and start zan-kiosk now
@@ -126,6 +131,9 @@ unit_dir=$DESTDIR/etc/systemd/system
 unit_dst=$unit_dir/zan-kiosk.service
 env_dir=$DESTDIR/etc/default
 env_dst=$env_dir/zan-kiosk
+sudoers_src=$SCRIPT_DIR/zan-kiosk-power.sudoers
+sudoers_dir=$DESTDIR/etc/sudoers.d
+sudoers_dst=$sudoers_dir/zan-kiosk-power
 
 if [ -f "$bin_dst" ]; then
     ts=$(date +%Y%m%d%H%M%S)
@@ -162,6 +170,17 @@ else
     fi
 fi
 
+if [ ! -f "$sudoers_src" ]; then
+    die "missing $sudoers_src"
+fi
+if [ "$DRY" -eq 0 ] && command -v visudo >/dev/null 2>&1; then
+    if ! visudo -cf "$sudoers_src" >/dev/null; then
+        die "sudoers check failed: $sudoers_src"
+    fi
+fi
+say_run install -d "$sudoers_dir"
+say_run install -m 440 "$sudoers_src" "$sudoers_dst"
+
 say_run "$SYSTEMCTL" daemon-reload
 
 if [ "$SWITCH" -eq 1 ]; then
@@ -187,6 +206,7 @@ fi
 
 if [ "$SWITCH" -eq 0 ]; then
     printf 'Installed under %s. The unit is not enabled.\n' "$PREFIX"
+    printf 'Power buttons: /etc/sudoers.d/zan-kiosk-power lets user pi run systemctl reboot and systemctl poweroff.\n'
     printf 'Next:\n'
     printf '  1. /etc/default/zan-kiosk ships ZAN_API=http://127.0.0.1:8080 (loopback).\n'
     printf '  2. Writes stay off until ZAN_ALLOW_WRITES=1.\n'

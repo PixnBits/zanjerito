@@ -66,6 +66,15 @@ void zk_flow_tap(enum zk_target_id id, const zk_flow_tile_t *tile, zk_flow_out_t
     case ZK_TARGET_DETAILS:
         out->effect = ZK_TAP_OPEN_DIAG;
         break;
+    case ZK_TARGET_RESTART:
+        out->effect = ZK_TAP_OPEN_RESTART;
+        break;
+    case ZK_TARGET_SHUTDOWN:
+        out->effect = ZK_TAP_OPEN_SHUTDOWN;
+        break;
+    case ZK_TARGET_POWER_CONFIRM:
+        out->effect = ZK_TAP_CONFIRM_POWER;
+        break;
     default:
         break;
     }
@@ -92,6 +101,8 @@ static int idle_screen(enum zk_screen screen)
     case ZK_SCREEN_SHEET_STOP_STATION:
     case ZK_SCREEN_SHEET_OVERLAP:
     case ZK_SCREEN_SHEET_STOP_ALL:
+    case ZK_SCREEN_SHEET_RESTART:
+    case ZK_SCREEN_SHEET_POWEROFF:
         return 1;
     default:
         return 0;

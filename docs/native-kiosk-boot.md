@@ -36,7 +36,7 @@ From a checkout on the Pi (or with `--bin` pointing at the ARM binary you copied
 sudo native-kiosk/deploy/install-kiosk.sh --bin native-kiosk/build/zan-kiosk-arm
 ```
 
-This copies files and runs `systemctl daemon-reload`. It does not enable the unit, does not change the default target, and does not stop `lightdm`.
+This copies files and runs `systemctl daemon-reload`. It does not enable the unit, does not change the default target, and does not stop `lightdm`. It does install the power-button sudoers drop-in below. Re-running the installer replaces that file. Nothing here reboots the Pi.
 
 | Path | Mode | Later install |
 |---|---|---|
@@ -45,8 +45,11 @@ This copies files and runs `systemctl daemon-reload`. It does not enable the uni
 | `/opt/zanjerito/rollback-desktop.sh` | 755 | replaced |
 | `/etc/systemd/system/zan-kiosk.service` | 644 | replaced |
 | `/etc/default/zan-kiosk` | 644 | **kept** if it already exists |
+| `/etc/sudoers.d/zan-kiosk-power` | 440 | replaced |
 
 `/opt/zanjerito/zanjerito`, `config.json`, and `zanjerito.env` are not touched.
+
+The sudoers file is the one-time privilege step for Restart Pi and Shut down Pi. User `pi` matches `zan-kiosk.service`. It allows only `/usr/bin/systemctl reboot` and `/usr/bin/systemctl poweroff`. The kiosk runs `/usr/bin/sudo -n` with those exact arguments and no shell. It does not add a reboot route to the daemon. Stock Pi OS may already grant `pi` a broader sudo rule; leave that file alone. This drop-in is what remains if that broad rule is removed. `rollback-desktop.sh` does not remove it. To remove it by hand: `sudo rm -f /etc/sudoers.d/zan-kiosk-power`.
 
 `--dry-run` prints each action as `DRY-RUN:` and writes nothing.
 
@@ -268,7 +271,8 @@ sudo rm -f /opt/zanjerito/zan-kiosk \
   /opt/zanjerito/zan-kiosk-run.sh \
   /opt/zanjerito/rollback-desktop.sh \
   /etc/systemd/system/zan-kiosk.service \
-  /etc/default/zan-kiosk
+  /etc/default/zan-kiosk \
+  /etc/sudoers.d/zan-kiosk-power
 sudo rm -f /opt/zanjerito/zan-kiosk.bak.*
 sudo systemctl daemon-reload
 ```

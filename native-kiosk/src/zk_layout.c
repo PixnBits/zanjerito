@@ -25,6 +25,10 @@ static int sheet_of(enum zk_screen screen)
         return ZK_SHEET_STOP_ALL;
     case ZK_SCREEN_SHEET_OVERLAP:
         return ZK_SHEET_OVERLAP;
+    case ZK_SCREEN_SHEET_RESTART:
+        return ZK_SHEET_RESTART;
+    case ZK_SCREEN_SHEET_POWEROFF:
+        return ZK_SHEET_POWEROFF;
     default:
         return ZK_SHEET_NONE;
     }
@@ -126,6 +130,11 @@ void zk_layout_rects_of(enum zk_screen screen, const zk_layout_in *in, zk_layout
         out->cancel = R(40, 328, 352, 112);
         out->stop_all = R(408, 328, 352, 112);
         out->sheet_title = R(36, 62, 728, 120);
+    } else if (sheet == ZK_SHEET_RESTART || sheet == ZK_SHEET_POWEROFF) {
+        out->sheet = R(ZK_SHEET_X, ZK_SHEET_Y, ZK_SHEET_W, ZK_SHEET_H);
+        out->sheet_title = R(36, 62, 728, 80);
+        out->cancel = R(ZK_PWR_CANCEL_X, ZK_PWR_CANCEL_Y, ZK_PWR_CANCEL_W, ZK_PWR_CANCEL_H);
+        out->confirm = R(ZK_PWR_CONFIRM_X, ZK_PWR_CONFIRM_Y, ZK_PWR_CONFIRM_W, ZK_PWR_CONFIRM_H);
     } else if (sheet != ZK_SHEET_NONE) {
         out->sheet = R(ZK_SHEET_X, ZK_SHEET_Y, ZK_SHEET_W, ZK_SHEET_H);
         out->sheet_title = R(36, 62, 728, 80);
@@ -143,6 +152,10 @@ void zk_layout_rects_of(enum zk_screen screen, const zk_layout_in *in, zk_layout
     }
     if (screen == ZK_SCREEN_SCHEDULES || screen == ZK_SCREEN_DIAGNOSTICS) {
         out->sheet = R(ZK_SHEET_X, ZK_SHEET_Y, ZK_SHEET_W, ZK_SHEET_H);
+    }
+    if (screen == ZK_SCREEN_DIAGNOSTICS) {
+        out->restart = R(ZK_PWR_BTN_X, ZK_PWR_RESTART_Y, ZK_PWR_BTN_W, ZK_PWR_BTN_H);
+        out->shutdown = R(ZK_PWR_BTN_X, ZK_PWR_SHUT_Y, ZK_PWR_BTN_W, ZK_PWR_BTN_H);
     }
 }
 
@@ -195,6 +208,22 @@ int zk_layout_targets(enum zk_screen screen, const zk_layout_in *in, zk_target o
             return n;
         }
         if (screen == ZK_SCREEN_DIAGNOSTICS) {
+            n = push(out, n, max, ZK_TARGET_STOP, L.stop, ZK_KIND_BUTTON);
+            n = push(out, n, max, ZK_TARGET_HOME, L.sched, ZK_KIND_BUTTON);
+            if (!locked) {
+                if (in->paused) {
+                    n = push(out, n, max, ZK_TARGET_RESUME, L.pause, ZK_KIND_BUTTON);
+                } else {
+                    n = push(out, n, max, ZK_TARGET_PAUSE, L.pause, ZK_KIND_BUTTON);
+                }
+            }
+            n = push(out, n, max, ZK_TARGET_RESTART, L.restart, ZK_KIND_BUTTON);
+            n = push(out, n, max, ZK_TARGET_SHUTDOWN, L.shutdown, ZK_KIND_BUTTON);
+            return n;
+        }
+        if (sheet == ZK_SHEET_RESTART || sheet == ZK_SHEET_POWEROFF) {
+            n = push(out, n, max, ZK_TARGET_CANCEL, L.cancel, ZK_KIND_SHEET);
+            n = push(out, n, max, ZK_TARGET_POWER_CONFIRM, L.confirm, ZK_KIND_SHEET);
             n = push(out, n, max, ZK_TARGET_STOP, L.stop, ZK_KIND_BUTTON);
             n = push(out, n, max, ZK_TARGET_HOME, L.sched, ZK_KIND_BUTTON);
             if (!locked) {

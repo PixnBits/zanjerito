@@ -10,6 +10,7 @@
 #include "zk_model.h"
 #include "zk_repaint.h"
 #include "zk_soilcfg.h"
+#include "zk_syspower.h"
 #include "zk_text.h"
 
 #include "generated/zk_fonts.h"
@@ -54,7 +55,7 @@ enum {
     COL_ON_FILL = 0xBFEDE6
 };
 
-enum { HIT_N = ZK_TARGET_DETAILS + 1, TG_MAX = 24, DIAG_ROWS = 11 };
+enum { HIT_N = ZK_TARGET_POWER_CONFIRM + 1, TG_MAX = 24, DIAG_ROWS = 11 };
 
 typedef struct {
     lv_obj_t *hero;
@@ -129,6 +130,12 @@ typedef struct {
     lv_obj_t *diag_title;
     lv_obj_t *diag_k[DIAG_ROWS];
     lv_obj_t *diag_v[DIAG_ROWS];
+    lv_obj_t *restart;
+    lv_obj_t *restart_tx;
+    lv_obj_t *shutdown;
+    lv_obj_t *shutdown_tx;
+    lv_obj_t *confirm;
+    lv_obj_t *confirm_tx;
     lv_obj_t *hit[HIT_N];
     int n_tiles;
 } widgets_t;
@@ -188,6 +195,7 @@ static int g_ntg;
 static zk_stop_flow_t g_stop;
 static int g_stop_hold = -1;
 static int64_t g_last_tap;
+static int g_power_sent;
 static uint32_t g_seen_seq;
 static int g_seen_ok;
 static uint32_t g_ack_gen;
@@ -1277,6 +1285,12 @@ static int listed(enum zk_target_id id)
     return 0;
 }
 
+static int bar_home_screen(int screen)
+{
+    return screen == (int)ZK_SCREEN_SCHEDULES || screen == (int)ZK_SCREEN_DIAGNOSTICS ||
+           screen == (int)ZK_SCREEN_SHEET_RESTART || screen == (int)ZK_SCREEN_SHEET_POWEROFF;
+}
+
 static enum zk_target_id wid_of(const lv_obj_t *o)
 {
     int i;
@@ -1290,8 +1304,16 @@ static enum zk_target_id wid_of(const lv_obj_t *o)
         return g_paused ? ZK_TARGET_RESUME : ZK_TARGET_PAUSE;
     }
     if (o == g_w.sched_btn) {
-        return (g_screen == ZK_SCREEN_SCHEDULES || g_screen == ZK_SCREEN_DIAGNOSTICS) ? ZK_TARGET_HOME
-                                                                                       : ZK_TARGET_SCHEDULES;
+        return bar_home_screen((int)g_screen) ? ZK_TARGET_HOME : ZK_TARGET_SCHEDULES;
+    }
+    if (o == g_w.restart) {
+        return ZK_TARGET_RESTART;
+    }
+    if (o == g_w.shutdown) {
+        return ZK_TARGET_SHUTDOWN;
+    }
+    if (o == g_w.confirm) {
+        return ZK_TARGET_POWER_CONFIRM;
     }
     if (o == g_w.next) {
         return ZK_TARGET_SCHED_NEXT;
@@ -1344,6 +1366,10 @@ static int sheet_kind_of(enum zk_screen screen)
         return ZK_SHEET_STOP_ALL;
     case ZK_SCREEN_SHEET_OVERLAP:
         return ZK_SHEET_OVERLAP;
+    case ZK_SCREEN_SHEET_RESTART:
+        return ZK_SHEET_RESTART;
+    case ZK_SCREEN_SHEET_POWEROFF:
+        return ZK_SHEET_POWEROFF;
     default:
         return ZK_SHEET_NONE;
     }
@@ -1523,11 +1549,29 @@ static void apply_id(enum zk_target_id id)
         g_screen = ZK_SCREEN_SHEET_STOP_STATION;
         break;
     case ZK_TAP_OPEN_STOP_ALL:
-        g_under = (g_screen == ZK_SCREEN_SCHEDULES || g_screen == ZK_SCREEN_DIAGNOSTICS) ? g_screen : ZK_SCREEN_HOME;
+        if (g_screen == ZK_SCREEN_SCHEDULES) {
+            g_under = ZK_SCREEN_SCHEDULES;
+        } else if (g_screen == ZK_SCREEN_DIAGNOSTICS || g_screen == ZK_SCREEN_SHEET_RESTART ||
+                   g_screen == ZK_SCREEN_SHEET_POWEROFF) {
+            g_under = ZK_SCREEN_DIAGNOSTICS;
+        } else {
+            g_under = ZK_SCREEN_HOME;
+        }
         g_screen = ZK_SCREEN_SHEET_STOP_ALL;
         break;
     case ZK_TAP_OPEN_DIAG:
+        g_power_sent = 0;
         g_screen = ZK_SCREEN_DIAGNOSTICS;
+        break;
+    case ZK_TAP_OPEN_RESTART:
+        g_power_sent = 0;
+        g_under = ZK_SCREEN_DIAGNOSTICS;
+        g_screen = ZK_SCREEN_SHEET_RESTART;
+        break;
+    case ZK_TAP_OPEN_SHUTDOWN:
+        g_power_sent = 0;
+        g_under = ZK_SCREEN_DIAGNOSTICS;
+        g_screen = ZK_SCREEN_SHEET_POWEROFF;
         break;
     case ZK_TAP_OPEN_OVERLAP:
         g_screen = ZK_SCREEN_SHEET_OVERLAP;
@@ -1537,6 +1581,7 @@ static void apply_id(enum zk_target_id id)
         g_screen = ZK_SCREEN_SCHEDULES;
         break;
     case ZK_TAP_HOME:
+        g_power_sent = 0;
         g_screen = ZK_SCREEN_HOME;
         g_under = ZK_SCREEN_HOME;
         break;
@@ -1549,8 +1594,17 @@ static void apply_id(enum zk_target_id id)
         break;
     }
     case ZK_TAP_CLOSE:
+        g_power_sent = 0;
         g_screen = g_under;
         g_under = ZK_SCREEN_HOME;
+        break;
+    case ZK_TAP_CONFIRM_POWER:
+        if (!g_power_sent) {
+            zk_sys_action_t act = g_screen == ZK_SCREEN_SHEET_POWEROFF ? ZK_SYS_POWEROFF : ZK_SYS_REBOOT;
+            if (zk_sys_go(act) == 0) {
+                g_power_sent = 1;
+            }
+        }
         break;
     case ZK_TAP_STEPPER:
         g_minutes += out.minutes_delta;
@@ -1635,9 +1689,7 @@ static int pick_event(const frame_t *prev, const frame_t *now, zk_repaint_ctx_t 
         }
         return ZK_EVT_CLOSE_FULL_SHEET;
     }
-    if (prev->screen != now->screen &&
-        (prev->screen == (int)ZK_SCREEN_SCHEDULES || now->screen == (int)ZK_SCREEN_SCHEDULES ||
-         prev->screen == (int)ZK_SCREEN_DIAGNOSTICS || now->screen == (int)ZK_SCREEN_DIAGNOSTICS)) {
+    if (prev->screen != now->screen && (bar_home_screen(prev->screen) || bar_home_screen(now->screen))) {
         return ZK_EVT_SCHEDULES;
     }
     if (prev->screen != now->screen) {
@@ -2494,7 +2546,7 @@ static void apply_bar(const zk_layout_rects *L)
     clickable(g_w.stop, listed(ZK_TARGET_STOP));
 
     {
-        int on_list = g_screen == ZK_SCREEN_SCHEDULES || g_screen == ZK_SCREEN_DIAGNOSTICS;
+        int on_list = bar_home_screen((int)g_screen);
         /* Offline with nothing cached dims Schedules. A sheet does not. */
         int dim = g_lin.offline && !g_lin.sched_cached && !on_list;
         const char *word = on_list ? ZK_WORD_HOME : ZK_WORD_SCHEDULES;
@@ -2555,6 +2607,7 @@ static void apply_sheet(const zk_layout_rects *L)
     int kind = sheet_kind_of(g_screen);
     int full = kind == ZK_SHEET_STOP_ALL;
     int run = kind == ZK_SHEET_RUN || kind == ZK_SHEET_ANYWAY;
+    int power = kind == ZK_SHEET_RESTART || kind == ZK_SHEET_POWEROFF;
     uint32_t edge = kind == ZK_SHEET_OVERLAP ? COL_TERRA : COL_EDGE;
     uint32_t lc = COL_LABEL;
     char value[32];
@@ -2638,7 +2691,8 @@ static void apply_sheet(const zk_layout_rects *L)
     show(g_w.run, run);
     show(g_w.stop_all, full);
     show(g_w.ok, kind == ZK_SHEET_OVERLAP || kind == ZK_SHEET_STOP_STATION);
-    show(g_w.cancel, run || full);
+    show(g_w.cancel, run || full || power);
+    show(g_w.confirm, power);
     show(g_w.minus_tx, 0);
     show(g_w.plus_tx, 0);
     if (!run) {
@@ -2687,12 +2741,24 @@ static void apply_sheet(const zk_layout_rects *L)
     } else {
         use_font(g_w.cancel_tx, &zk_font_m_26, 0);
     }
-    if (run || full) {
+    if (run || full || power) {
+        if (power) {
+            rel(&L->sheet, &L->cancel, g_w.cancel);
+        }
         paint_box(g_w.cancel, COL_CREAM, COL_LINE, 2, 16, LV_BORDER_SIDE_FULL);
         text_color(g_w.cancel_tx, COL_INK);
         set_tracked(g_w.cancel_tx, ZK_WORD_CANCEL, 0);
         center_pair(g_w.cancel, NULL, 0, 0, g_w.cancel_tx, 0);
         clickable(g_w.cancel, listed(ZK_TARGET_CANCEL));
+    }
+    if (power) {
+        rel(&L->sheet, &L->confirm, g_w.confirm);
+        paint_box(g_w.confirm, COL_STOP, COL_BAND, 4, 16, LV_BORDER_SIDE_BOTTOM);
+        use_font(g_w.confirm_tx, &zk_font_sb_26, 0);
+        text_color(g_w.confirm_tx, COL_WHITE);
+        set_tracked(g_w.confirm_tx, ZK_WORD_CONFIRM, 0);
+        center_pair(g_w.confirm, NULL, 0, 0, g_w.confirm_tx, 0);
+        clickable(g_w.confirm, listed(ZK_TARGET_POWER_CONFIRM));
     }
     if (kind == ZK_SHEET_OVERLAP || kind == ZK_SHEET_STOP_STATION) {
         rel(&L->sheet, &L->ok, g_w.ok);
@@ -2906,11 +2972,12 @@ static const char *diag_value(const zk_diag_view_t *v, int i)
     }
 }
 
-/* Read-only. No buttons on the sheet. The bar still has Home, Pause or Resume, and STOP. */
+/* Status rows plus Restart and Shut down. The bar still has Home, Pause or Resume, and STOP. */
 static void apply_diag(void)
 {
     int on_btn = g_screen == ZK_SCREEN_SCHEDULES;
     int on = g_screen == ZK_SCREEN_DIAGNOSTICS;
+    zk_rect card;
     zk_diag_view_t view;
     int ready = 0;
     int i;
@@ -2934,8 +3001,8 @@ static void apply_diag(void)
     clickable(g_w.diag, 1);
     use_font(g_w.diag_title, &zk_font_sb_18, 1);
     text_color(g_w.diag_title, COL_LABEL);
-    set_tracked(g_w.diag_title, ZK_DIAG_READ, 0);
-    place(g_w.diag_title, 20, 14, 728, 22);
+    set_tracked(g_w.diag_title, ZK_DIAG_TITLE, 0);
+    place(g_w.diag_title, 20, 14, 510, 22);
     show(g_w.diag_title, 1);
     for (i = 0; i < DIAG_ROWS; i++) {
         const char *val = ready ? diag_value(&view, i) : "Checking";
@@ -2943,14 +3010,34 @@ static void apply_diag(void)
         use_font(g_w.diag_k[i], &zk_font_m_18, 0);
         text_color(g_w.diag_k[i], COL_MUTED);
         set_tracked(g_w.diag_k[i], diag_key(i), 0);
-        place(g_w.diag_k[i], 20, y, 168, 22);
+        place(g_w.diag_k[i], 20, y, 148, 22);
         show(g_w.diag_k[i], 1);
         use_font(g_w.diag_v[i], &zk_font_r_20, 0);
         text_color(g_w.diag_v[i], COL_INK);
         set_tracked(g_w.diag_v[i], val && val[0] ? val : "Checking", 0);
-        place(g_w.diag_v[i], 200, y, 540, 22);
+        place(g_w.diag_v[i], 180, y, 350, 22);
         show(g_w.diag_v[i], 1);
     }
+    card.x = ZK_SHEET_X;
+    card.y = ZK_SHEET_Y;
+    card.w = ZK_SHEET_W;
+    card.h = ZK_SHEET_H;
+    sheet_at(&card, ZK_PWR_BTN_X, ZK_PWR_RESTART_Y, ZK_PWR_BTN_W, ZK_PWR_BTN_H, g_w.restart);
+    sheet_at(&card, ZK_PWR_BTN_X, ZK_PWR_SHUT_Y, ZK_PWR_BTN_W, ZK_PWR_BTN_H, g_w.shutdown);
+    paint_box(g_w.restart, COL_CREAM, COL_LINE, 2, 16, LV_BORDER_SIDE_FULL);
+    paint_box(g_w.shutdown, COL_CREAM, COL_LINE, 2, 16, LV_BORDER_SIDE_FULL);
+    use_font(g_w.restart_tx, &zk_font_m_20, 0);
+    use_font(g_w.shutdown_tx, &zk_font_m_20, 0);
+    text_color(g_w.restart_tx, COL_INK);
+    text_color(g_w.shutdown_tx, COL_INK);
+    set_tracked(g_w.restart_tx, ZK_WORD_RESTART_PI, 0);
+    set_tracked(g_w.shutdown_tx, ZK_WORD_SHUTDOWN_PI, 0);
+    center_pair(g_w.restart, NULL, 0, 0, g_w.restart_tx, 0);
+    center_pair(g_w.shutdown, NULL, 0, 0, g_w.shutdown_tx, 0);
+    clickable(g_w.restart, listed(ZK_TARGET_RESTART));
+    clickable(g_w.shutdown, listed(ZK_TARGET_SHUTDOWN));
+    show(g_w.restart, 1);
+    show(g_w.shutdown, 1);
 }
 
 /* Shown only while the hero headline is "Can't reach controller". */
@@ -2989,6 +3076,9 @@ static void sync_hits(void)
     g_w.hit[ZK_TARGET_RUN] = g_w.run;
     g_w.hit[ZK_TARGET_STOP_ALL] = g_w.stop_all;
     g_w.hit[ZK_TARGET_OK] = g_w.ok;
+    g_w.hit[ZK_TARGET_RESTART] = g_w.restart;
+    g_w.hit[ZK_TARGET_SHUTDOWN] = g_w.shutdown;
+    g_w.hit[ZK_TARGET_POWER_CONFIRM] = g_w.confirm;
     for (i = 0; i < ZK_MAX_SHOWN; i++) {
         g_w.hit[ZK_TARGET_TILE0 + i] = g_w.tile[i];
     }
@@ -3151,6 +3241,18 @@ static void build_tree(lv_obj_t *scr)
         g_w.diag_v[i] = make_label(g_w.diag, &zk_font_r_20, COL_INK);
         lv_label_set_long_mode(g_w.diag_v[i], LV_LABEL_LONG_CLIP);
     }
+    g_w.restart = make_box(g_w.diag);
+    listen(g_w.restart);
+    mark_lab("restart_word", 0);
+    g_w.restart_tx = make_label(g_w.restart, &zk_font_m_20, COL_INK);
+    lv_label_set_long_mode(g_w.restart_tx, LV_LABEL_LONG_CLIP);
+    g_w.shutdown = make_box(g_w.diag);
+    listen(g_w.shutdown);
+    mark_lab("shutdown_word", 0);
+    g_w.shutdown_tx = make_label(g_w.shutdown, &zk_font_m_20, COL_INK);
+    lv_label_set_long_mode(g_w.shutdown_tx, LV_LABEL_LONG_CLIP);
+    show(g_w.restart, 0);
+    show(g_w.shutdown, 0);
     show(g_w.diag, 0);
 
     g_w.details = make_box(scr);
@@ -3193,6 +3295,12 @@ static void build_tree(lv_obj_t *scr)
     listen(g_w.cancel);
     mark_lab("cancel_word", 0);
     g_w.cancel_tx = make_label(g_w.cancel, &zk_font_m_26, COL_INK);
+    g_w.confirm = make_box(g_w.sheet);
+    listen(g_w.confirm);
+    mark_lab("confirm_word", 0);
+    g_w.confirm_tx = make_label(g_w.confirm, &zk_font_sb_26, COL_WHITE);
+    lv_label_set_long_mode(g_w.confirm_tx, LV_LABEL_LONG_CLIP);
+    show(g_w.confirm, 0);
     g_w.run = make_box(g_w.sheet);
     listen(g_w.run);
     g_w.run_ic = make_icon(g_w.run, &g_play28_dsc);
@@ -3507,9 +3615,16 @@ int zk_ui_debug_glyphs(zk_ui_glyph_dbg_t *minus, zk_ui_glyph_dbg_t *plus_h, zk_u
     return 1;
 }
 
+void zk_ui_debug_clear_override(void)
+{
+    g_override = -1;
+    zk_ui_note_touch();
+}
+
 void zk_ui_debug_set_view(int screen, int pressed_target, int pick_chip)
 {
     g_override = screen;
+    g_power_sent = 0;
     g_pressed = pressed_target;
     g_minutes_hold = -1;
     g_sched_hold = -1;
@@ -3674,7 +3789,9 @@ void zk_ui_init(lv_display_t *disp, const zk_app_t *app)
         }
     }
     zk_soil_cfg_load(&g_soil, NULL);
+    zk_sys_set_api(app ? app->api : NULL, app ? app->allow_writes : 0);
     g_override = -1;
+    g_power_sent = 0;
     g_pressed = 0;
     g_screen = ZK_SCREEN_HOME;
     g_under = ZK_SCREEN_HOME;

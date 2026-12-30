@@ -87,6 +87,8 @@ static const shot_t k_shots[] = {
     {"dc-icon-w-4", "C-icon-w-4.png", ZK_SCREEN_HOME, 0, -1, 0, 0, -1, 0, -1},
     {"dc-icon-w-6", "C-icon-w-6.png", ZK_SCREEN_HOME, 0, -1, 0, 0, -1, 0, -1},
     {"dc-idle-4", "C-diagnostics.png", ZK_SCREEN_DIAGNOSTICS, 0, -1, 0, 0, -1, 0, -1},
+    {"dc-idle-4", "C-diagnostics-restart.png", ZK_SCREEN_SHEET_RESTART, 0, -1, 0, 0, -1, 0, -1},
+    {"dc-idle-4", "C-diagnostics-shutdown.png", ZK_SCREEN_SHEET_POWEROFF, 0, -1, 0, 0, -1, 0, -1},
     {"dc-offline-6", "C-offline-details.png", ZK_SCREEN_HOME, 0, -1, 1, 0, -1, 0, -1},
 };
 

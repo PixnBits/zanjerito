@@ -569,6 +569,17 @@ static void test_tile_tap_never_runs(void)
     zk_flow_tap(ZK_TARGET_DETAILS, &tile, &o);
     TEQ_I((int)o.effect, (int)ZK_TAP_OPEN_DIAG);
     TCHECK(o.effect != ZK_TAP_SUBMIT_RUN && o.effect != ZK_TAP_SUBMIT_STOP, "details posted");
+    zk_flow_tap(ZK_TARGET_RESTART, &tile, &o);
+    TEQ_I((int)o.effect, (int)ZK_TAP_OPEN_RESTART);
+    TCHECK(o.effect != ZK_TAP_CONFIRM_POWER && o.effect != ZK_TAP_SUBMIT_STOP, "restart confirmed");
+    zk_flow_tap(ZK_TARGET_SHUTDOWN, &tile, &o);
+    TEQ_I((int)o.effect, (int)ZK_TAP_OPEN_SHUTDOWN);
+    TCHECK(o.effect != ZK_TAP_CONFIRM_POWER && o.effect != ZK_TAP_SUBMIT_RUN, "shutdown confirmed");
+    zk_flow_tap(ZK_TARGET_POWER_CONFIRM, &tile, &o);
+    TEQ_I((int)o.effect, (int)ZK_TAP_CONFIRM_POWER);
+    TCHECK(o.effect != ZK_TAP_SUBMIT_RUN && o.effect != ZK_TAP_SUBMIT_STOP, "power confirm posted a run");
+    zk_flow_tap(ZK_TARGET_CANCEL, &tile, &o);
+    TEQ_I((int)o.effect, (int)ZK_TAP_CLOSE);
     TEQ_I(zk_flow_debounce_ok(0, 1000), 1);
     TEQ_I(zk_flow_debounce_ok(1000, 1299), 0);
     TEQ_I(zk_flow_debounce_ok(1000, 1300), 1);
@@ -1013,6 +1024,27 @@ static void test_schedules_copy(void)
     TEQ_S(v.sched.label, "SCHEDULES " ZK_MID " LAST UPDATE 6:00" ZK_NBSP "PM");
 }
 
+static void test_power_sheet_copy(void)
+{
+    zk_kiosk_t k;
+    zk_schedules_t sc;
+    zk_view_in_t in;
+    zk_view_t v;
+    memset(&k, 0, sizeof k);
+    memset(&sc, 0, sizeof sc);
+    memset(&in, 0, sizeof in);
+    in.sheet_kind = ZK_SHEET_RESTART;
+    build(&k, &sc, &in, 0, &v);
+    TEQ_S(v.sheet.label, ZK_PWR_RESTART_LABEL);
+    TEQ_S(v.sheet.title, ZK_PWR_RESTART_TITLE);
+    TEQ_S(v.sheet.body, ZK_PWR_RESTART_BODY);
+    in.sheet_kind = ZK_SHEET_POWEROFF;
+    build(&k, &sc, &in, 0, &v);
+    TEQ_S(v.sheet.label, ZK_PWR_SHUTDOWN_LABEL);
+    TEQ_S(v.sheet.title, ZK_PWR_SHUTDOWN_TITLE);
+    TEQ_S(v.sheet.body, ZK_PWR_SHUTDOWN_BODY);
+}
+
 static void test_idle_home(void)
 {
     zk_stop_flow_t f;
@@ -1028,6 +1060,9 @@ static void test_idle_home(void)
     TEQ_I(zk_flow_idle_returns_home(ZK_SCREEN_SHEET_OVERLAP, 60000), 1);
     TEQ_I(zk_flow_idle_returns_home(ZK_SCREEN_SHEET_STOP_ALL, 59999), 0);
     TEQ_I(zk_flow_idle_returns_home(ZK_SCREEN_SHEET_STOP_ALL, 60000), 1);
+    TEQ_I(zk_flow_idle_returns_home(ZK_SCREEN_SHEET_RESTART, 59999), 0);
+    TEQ_I(zk_flow_idle_returns_home(ZK_SCREEN_SHEET_RESTART, 60000), 1);
+    TEQ_I(zk_flow_idle_returns_home(ZK_SCREEN_SHEET_POWEROFF, 60000), 1);
     memset(&f, 0, sizeof f);
     f.phase = ZK_STOP_WAIT;
     TEQ_I(zk_flow_idle_returns_home(ZK_SCREEN_SHEET_STOP_ALL, 60000), 1);
@@ -1108,6 +1143,7 @@ int main(void)
     test_schedules_copy();
     test_offline_stop_ack();
     test_stop_resend_spacing();
+    test_power_sheet_copy();
     test_idle_home();
     test_soil_never_zero_and_layout();
     test_dirty_rects();

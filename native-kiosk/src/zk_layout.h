@@ -51,6 +51,21 @@
 #define ZK_DIAG_BTN_Y 240
 #define ZK_DIAG_BTN_W 96
 #define ZK_DIAG_BTN_H 96
+/* Right side of the diagnostics sheet. 24 px from the sheet edge. Stacked, 12 px apart. */
+#define ZK_PWR_BTN_W 200
+#define ZK_PWR_BTN_H 104
+#define ZK_PWR_BTN_X (ZK_SHEET_X + ZK_SHEET_W - 24 - ZK_PWR_BTN_W)
+#define ZK_PWR_RESTART_Y 82
+#define ZK_PWR_SHUT_Y (ZK_PWR_RESTART_Y + ZK_PWR_BTN_H + ZK_GAP_MIN)
+/* Confirm row. 24 px from the sheet's left and right edges. */
+#define ZK_PWR_CANCEL_X 36
+#define ZK_PWR_CANCEL_Y 232
+#define ZK_PWR_CANCEL_W 340
+#define ZK_PWR_CANCEL_H 96
+#define ZK_PWR_CONFIRM_X (ZK_PWR_CANCEL_X + ZK_PWR_CANCEL_W + ZK_GAP_MIN)
+#define ZK_PWR_CONFIRM_Y 232
+#define ZK_PWR_CONFIRM_W (ZK_SHEET_X + ZK_SHEET_W - 24 - ZK_PWR_CONFIRM_X)
+#define ZK_PWR_CONFIRM_H 96
 /* Home, only while the hero says the controller cannot be reached. */
 #define ZK_DETAILS_X 28
 #define ZK_DETAILS_Y 248
@@ -82,7 +97,9 @@ enum zk_screen {
     ZK_SCREEN_SHEET_STOP_ALL,
     ZK_SCREEN_SHEET_OVERLAP,
     ZK_SCREEN_SCHEDULES,
-    ZK_SCREEN_DIAGNOSTICS
+    ZK_SCREEN_DIAGNOSTICS,
+    ZK_SCREEN_SHEET_RESTART,
+    ZK_SCREEN_SHEET_POWEROFF
 };
 
 enum zk_sheet {
@@ -91,7 +108,9 @@ enum zk_sheet {
     ZK_SHEET_ANYWAY,
     ZK_SHEET_STOP_STATION,
     ZK_SHEET_STOP_ALL,
-    ZK_SHEET_OVERLAP
+    ZK_SHEET_OVERLAP,
+    ZK_SHEET_RESTART,
+    ZK_SHEET_POWEROFF
 };
 
 enum zk_target_id {
@@ -116,7 +135,10 @@ enum zk_target_id {
     ZK_TARGET_HOME,
     ZK_TARGET_SCHED_NEXT,
     ZK_TARGET_DIAG,
-    ZK_TARGET_DETAILS
+    ZK_TARGET_DETAILS,
+    ZK_TARGET_RESTART,
+    ZK_TARGET_SHUTDOWN,
+    ZK_TARGET_POWER_CONFIRM
 };
 
 enum zk_target_kind {
@@ -171,6 +193,9 @@ typedef struct {
     zk_rect stop_all;
     zk_rect ok;
     zk_rect sheet_title;
+    zk_rect restart;
+    zk_rect shutdown;
+    zk_rect confirm;
 } zk_layout_rects;
 
 void zk_layout_rects_of(enum zk_screen screen, const zk_layout_in *in, zk_layout_rects *out);

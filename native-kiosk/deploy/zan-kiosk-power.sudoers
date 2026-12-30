@@ -1,0 +1,5 @@
+# zan-kiosk runs as user pi. This is the only privilege that file grants.
+# The process runs: /usr/bin/sudo -n /usr/bin/systemctl reboot|poweroff
+# Stock Pi OS may also grant pi NOPASSWD: ALL. Leave that file alone.
+# This drop-in is what remains if that broad rule is removed. Do not widen it.
+pi ALL=(root) NOPASSWD: /usr/bin/systemctl reboot, /usr/bin/systemctl poweroff

@@ -1,5 +1,5 @@
 # Core sources (reused by later UI / cross-compile targets).
-SRC_CORE = src/zk_model.c src/zk_logic.c src/zk_layout.c src/zk_http.c src/zk_actions.c src/zk_text.c src/zk_console.c src/zk_power.c src/zk_boot.c src/zk_flow.c src/zk_repaint.c src/zk_soilcfg.c src/zk_extra.c src/zk_copy.c src/zk_diag.c
+SRC_CORE = src/zk_model.c src/zk_logic.c src/zk_layout.c src/zk_http.c src/zk_actions.c src/zk_text.c src/zk_console.c src/zk_power.c src/zk_boot.c src/zk_flow.c src/zk_repaint.c src/zk_soilcfg.c src/zk_extra.c src/zk_copy.c src/zk_diag.c src/zk_syspower.c
 SRC_DATA = src/data.c src/zk_diag_live.c
 CJSON = third_party/cJSON/cJSON.c
 
@@ -10,7 +10,7 @@ BUILD = build
 
 SANITIZE := $(shell printf 'int main(void){return 0;}\n' | $(CC) -fsanitize=address,undefined -x c -o /dev/null - >/dev/null 2>&1 && echo -fsanitize=address,undefined)
 
-TEST_BINS = $(BUILD)/test_json $(BUILD)/test_logic $(BUILD)/test_layout $(BUILD)/test_flow $(BUILD)/test_http $(BUILD)/test_data $(BUILD)/test_stop_latency $(BUILD)/test_text $(BUILD)/test_ui_text $(BUILD)/test_power $(BUILD)/test_boot $(BUILD)/test_fb $(BUILD)/test_diag
+TEST_BINS = $(BUILD)/test_json $(BUILD)/test_logic $(BUILD)/test_layout $(BUILD)/test_flow $(BUILD)/test_http $(BUILD)/test_data $(BUILD)/test_stop_latency $(BUILD)/test_text $(BUILD)/test_ui_text $(BUILD)/test_power $(BUILD)/test_boot $(BUILD)/test_fb $(BUILD)/test_diag $(BUILD)/test_syspower
 
 HOST_CC := gcc
 ARM_CC ?= arm-linux-gnueabihf-gcc
@@ -67,6 +67,7 @@ test: $(TEST_BINS)
 	$(BUILD)/test_fb
 	$(BUILD)/test_boot
 	$(BUILD)/test_diag
+	$(BUILD)/test_syspower
 
 $(BUILD):
 	mkdir -p $(BUILD)
@@ -106,6 +107,9 @@ $(BUILD)/test_boot: tests/test_boot.c src/zk_boot.c | $(BUILD)
 
 $(BUILD)/test_diag: tests/test_diag.c src/zk_diag.c src/zk_diag.h | $(BUILD)
 	$(CC) $(CFLAGS) $(SANITIZE) $(INCLUDES) -g -o $@ tests/test_diag.c src/zk_diag.c
+
+$(BUILD)/test_syspower: tests/test_syspower.c $(SRC_CORE) $(CJSON) | $(BUILD)
+	$(CC) $(CFLAGS) $(SANITIZE) $(INCLUDES) -g -pthread -o $@ tests/test_syspower.c $(SRC_CORE) $(CJSON) -pthread
 
 TESTUI_DIR := $(BUILD)/testui
 TESTUI_SRCS := tests/test_ui_text.c $(SRC_CORE) $(SRC_DATA) src/platform.c src/ui.c src/zk_png.c src/zk_fb.c $(GEN_SRCS) $(CJSON) $(LVGL_SRCS)
