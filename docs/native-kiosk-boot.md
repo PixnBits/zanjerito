@@ -11,7 +11,7 @@ Today the panel is a transient unit, not this one:
 ```sh
 systemd-run --unit=zan-kiosk --property=User=pi --property=Restart=always \
   --property=RestartSec=2 --property=StartLimitIntervalSec=0 \
-  /opt/zanjerito/zan-kiosk --fb /dev/fb0 --api http://CONTROLLER_HOST:8080 --allow-writes
+  /opt/zanjerito/zan-kiosk --fb /dev/fb0 --api http://127.0.0.1:8080 --allow-writes
 ```
 
 That goes away on reboot. The unit here is the boot-persistent replacement. It is not enabled until `--switch`.
@@ -52,7 +52,7 @@ This copies files and runs `systemctl daemon-reload`. It does not enable the uni
 
 ## 2. Edit `/etc/default/zan-kiosk`
 
-Set `ZAN_API` to the controller base URL. `http://CONTROLLER_HOST:8080` is the placeholder. `--switch` refuses it. Use an IPv4 literal. A hostname in `--api` is resolved with `getaddrinfo`, which has no timeout.
+Set `ZAN_API` to the controller base URL. The packaged default is `http://127.0.0.1:8080` (the daemon's loopback listener on the LISTEN port). `--switch` refuses the old placeholder `http://CONTROLLER_HOST:8080`. Use an IPv4 literal. A hostname in `--api` is resolved with `getaddrinfo`, which has no timeout.
 
 Writes are opt-in. `ZAN_ALLOW_WRITES` is commented out, so the panel is read-only. An existing install may already have writes on. Set `ZAN_ALLOW_WRITES=1` only if this screen should send STOP, pause, and resume.
 

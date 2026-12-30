@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1699,4 +1700,177 @@ func scriptedSleeps(stopAfter int) (func(context.Context, time.Duration) bool, f
 		return append([]time.Duration(nil), sleeps...)
 	}
 	return sleep, snap
+}
+
+func freeTCPPort(t *testing.T) int {
+	t.Helper()
+	for i := 0; i < 8; i++ {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		port := ln.Addr().(*net.TCPAddr).Port
+		if err := ln.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if port != 8080 && port != 0 {
+			return port
+		}
+	}
+	t.Fatal("could not allocate a free TCP port")
+	return 0
+}
+
+func unassignedTESTNET(t *testing.T, port int) string {
+	t.Helper()
+	for _, host := range []string{"192.0.2.113", "192.0.2.77", "198.51.100.77"} {
+		addr := net.JoinHostPort(host, strconv.Itoa(port))
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			return addr
+		}
+		_ = ln.Close()
+	}
+	t.Skip("TEST-NET addresses were bindable on this host")
+	return ""
+}
+
+func startBindsForTest(t *testing.T, addr string, h http.Handler, listen func(network, addr string) (net.Listener, error), opt retryOpts, logf func(string, ...any)) (*http.Server, context.CancelFunc, <-chan struct{}) {
+	t.Helper()
+	if h == nil {
+		h = okHandler()
+	}
+	if logf == nil {
+		logf = func(string, ...any) {}
+	}
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := startAPIBinds(ctx, srv, listen, opt, logf)
+	t.Cleanup(func() {
+		cancel()
+		_ = srv.Close()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+		}
+	})
+	return srv, cancel, done
+}
+
+func TestExtraLoopbackAddr(t *testing.T) {
+	cases := []struct {
+		listen string
+		extra  string
+		ok     bool
+	}{
+		{listen: "192.0.2.10:9", extra: "127.0.0.1:9", ok: true},
+		{listen: "192.0.2.10:443", extra: "127.0.0.1:443", ok: true},
+		{listen: "127.0.0.2:9", extra: "127.0.0.1:9", ok: true},
+		{listen: "[2001:db8::1]:9", extra: "127.0.0.1:9", ok: true},
+		{listen: "127.0.0.1:9", ok: false},
+		{listen: "localhost:9", ok: false},
+		{listen: "LOCALHOST:9", ok: false},
+		{listen: "[::1]:9", ok: false},
+		{listen: "0.0.0.0:9", ok: false},
+		{listen: "[::]:9", ok: false},
+		{listen: ":9", ok: false},
+		{listen: "  192.0.2.10:9  ", extra: "127.0.0.1:9", ok: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.listen, func(t *testing.T) {
+			got, ok := extraLoopbackAddr(tc.listen)
+			if ok != tc.ok || got != tc.extra {
+				t.Fatalf("extraLoopbackAddr(%q)=%q,%v want %q,%v", tc.listen, got, ok, tc.extra, tc.ok)
+			}
+		})
+	}
+}
+
+func TestAPIServesLoopbackWhenLANUnbound(t *testing.T) {
+	port := freeTCPPort(t)
+	lan := unassignedTESTNET(t, port)
+	srv, _, _ := startBindsForTest(t, lan, nil, nil, frozenRetry(5*time.Millisecond), nil)
+	_ = srv
+	loopURL := "http://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(port)) + "/"
+	waitFor(t, 2*time.Second, "GET on loopback failed while LISTEN was unbound: "+loopURL, func() bool {
+		return getOK(loopURL)
+	})
+	if getOK("http://" + lan + "/") {
+		t.Fatalf("LISTEN address %s answered; pick an unassigned TEST-NET host", lan)
+	}
+}
+
+func TestAPIServesBothListeners(t *testing.T) {
+	probe, err := net.Listen("tcp", "127.0.0.2:0")
+	if err != nil {
+		t.Skip("127.0.0.2 is not bindable")
+	}
+	_ = probe.Close()
+
+	port := freeTCPPort(t)
+	lanAddr := net.JoinHostPort("127.0.0.2", strconv.Itoa(port))
+	loopAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	srv, cancel, done := startBindsForTest(t, lanAddr, nil, nil, retryOpts{}, nil)
+	lanURL := "http://" + lanAddr + "/"
+	loopURL := "http://" + loopAddr + "/"
+	waitFor(t, 2*time.Second, "LAN listener did not serve "+lanURL, func() bool {
+		return getOK(lanURL)
+	})
+	waitFor(t, 2*time.Second, "loopback listener did not serve "+loopURL, func() bool {
+		return getOK(loopURL)
+	})
+
+	cancel()
+	shutdownHTTP(srv, done, 2*time.Second)
+	dialer := net.Dialer{Timeout: 200 * time.Millisecond}
+	for _, addr := range []string{lanAddr, loopAddr} {
+		if c, err := dialer.Dial("tcp", addr); err == nil {
+			c.Close()
+			t.Fatalf("still accepting on %s after shutdown", addr)
+		}
+	}
+}
+
+func TestStartAPIBindsNoDoubleBind(t *testing.T) {
+	listens := []string{
+		"127.0.0.1:%d",
+		"localhost:%d",
+		"0.0.0.0:%d",
+		"[::]:%d",
+		":%d",
+		"[::1]:%d",
+	}
+	for _, format := range listens {
+		t.Run(format, func(t *testing.T) {
+			port := freeTCPPort(t)
+			addr := fmt.Sprintf(format, port)
+			var mu sync.Mutex
+			var got []string
+			listen := func(network, a string) (net.Listener, error) {
+				mu.Lock()
+				got = append(got, a)
+				mu.Unlock()
+				return net.Listen("tcp", "127.0.0.1:0")
+			}
+			startBindsForTest(t, addr, nil, listen, retryOpts{}, nil)
+			waitFor(t, time.Second, "listen was never called for "+addr, func() bool {
+				mu.Lock()
+				defer mu.Unlock()
+				return len(got) >= 1
+			})
+			time.Sleep(50 * time.Millisecond)
+			mu.Lock()
+			defer mu.Unlock()
+			if len(got) != 1 {
+				t.Fatalf("listen addrs=%v, want exactly one (no double-bind) for %s", got, addr)
+			}
+			if got[0] != addr {
+				t.Fatalf("listen %q want %q", got[0], addr)
+			}
+		})
+	}
 }

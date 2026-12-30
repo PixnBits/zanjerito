@@ -253,7 +253,7 @@ Build the binary with `make -C native-kiosk arm` (daemon already running; do not
 
 ```sh
 sudo native-kiosk/deploy/install-kiosk.sh --bin native-kiosk/build/zan-kiosk-arm
-# edit /etc/default/zan-kiosk — set ZAN_API; the placeholder is refused
+# /etc/default/zan-kiosk ships ZAN_API=http://127.0.0.1:8080; CONTROLLER_HOST is refused
 sudo native-kiosk/deploy/install-kiosk.sh --switch
 sudo reboot
 # or, without a reboot: sudo native-kiosk/deploy/install-kiosk.sh --switch --now

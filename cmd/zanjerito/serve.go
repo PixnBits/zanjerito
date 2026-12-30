@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -71,21 +72,24 @@ func listenTCP(network, addr string) (net.Listener, error) {
 	return lc.Listen(context.Background(), network, addr)
 }
 
-// serveAPI binds srv.Addr, retrying every listen error with capped exponential
-// backoff. A non-ErrServerClosed Serve error while ctx is still active is
-// logged and the loop rebinds. Backoff resets to Initial only when that Serve
-// stayed up for at least healthyAfter (default 30s on the opt.Now clock);
-// otherwise the current backoff is slept and doubled, capped at Max.
-// It returns when ctx is cancelled, Serve returns ErrServerClosed, or Serve
-// returns nil. A successful listen after ctx is done closes the listener and
-// does not Serve.
-func serveAPI(ctx context.Context, srv *http.Server, listen func(network, addr string) (net.Listener, error), opt retryOpts, logf func(string, ...any)) {
+// serveAPI binds addr (or srv.Addr when addr is empty), retrying every listen
+// error with capped exponential backoff. A non-ErrServerClosed Serve error
+// while ctx is still active is logged and the loop rebinds. Backoff resets to
+// Initial only when that Serve stayed up for at least healthyAfter (default
+// 30s on the opt.Now clock); otherwise the current backoff is slept and
+// doubled, capped at Max. It returns when ctx is cancelled, Serve returns
+// ErrServerClosed, or Serve returns nil. A successful listen after ctx is
+// done closes the listener and does not Serve.
+func serveAPI(ctx context.Context, srv *http.Server, addr string, listen func(network, addr string) (net.Listener, error), opt retryOpts, logf func(string, ...any)) {
 	opt = opt.withDefaults()
 	if listen == nil {
 		listen = listenTCP
 	}
 	if logf == nil {
 		logf = log.Printf
+	}
+	if addr == "" {
+		addr = srv.Addr
 	}
 
 	backoff := opt.Initial
@@ -100,7 +104,7 @@ func serveAPI(ctx context.Context, srv *http.Server, listen func(network, addr s
 		if ctx.Err() != nil {
 			return
 		}
-		ln, err := listen("tcp", srv.Addr)
+		ln, err := listen("tcp", addr)
 		attempts++
 		if err != nil {
 			hadFail = true
@@ -130,7 +134,7 @@ func serveAPI(ctx context.Context, srv *http.Server, listen func(network, addr s
 		if hadFail {
 			logf("api: bound %s after %d attempts", ln.Addr().String(), attempts)
 		}
-		logf("api listening on %s (LAN trust, D7)", ln.Addr())
+		logf("api listening on %s", apiListenLabel(ln.Addr().String()))
 		servedAt := opt.Now()
 		err = srv.Serve(ln)
 		servedFor := opt.Now().Sub(servedAt)
@@ -160,12 +164,70 @@ func serveAPI(ctx context.Context, srv *http.Server, listen func(network, addr s
 // startAPI runs serveAPI in the background and returns its done signal
 // immediately. The caller must not block on listen before this returns.
 func startAPI(ctx context.Context, srv *http.Server, listen func(network, addr string) (net.Listener, error), opt retryOpts, logf func(string, ...any)) <-chan struct{} {
+	return startAPIAddr(ctx, srv, srv.Addr, listen, opt, logf)
+}
+
+func startAPIAddr(ctx context.Context, srv *http.Server, addr string, listen func(network, addr string) (net.Listener, error), opt retryOpts, logf func(string, ...any)) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		serveAPI(ctx, srv, listen, opt, logf)
+		serveAPI(ctx, srv, addr, listen, opt, logf)
 	}()
 	return done
+}
+
+// extraLoopbackAddr is the extra 127.0.0.1 bind for a non-loopback, non-wildcard
+// LISTEN address. ok is false when LISTEN is already loopback or a wildcard.
+func extraLoopbackAddr(listen string) (string, bool) {
+	listen = strings.TrimSpace(listen)
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil || port == "" {
+		return "", false
+	}
+	switch strings.ToLower(strings.TrimSpace(host)) {
+	case "", "0.0.0.0", "::", "127.0.0.1", "localhost", "::1":
+		return "", false
+	}
+	return net.JoinHostPort("127.0.0.1", port), true
+}
+
+func apiListenLabel(addr string) string {
+	host, _, err := net.SplitHostPort(addr)
+	if err == nil {
+		switch strings.ToLower(host) {
+		case "127.0.0.1", "localhost", "::1":
+			return fmt.Sprintf("%s (loopback)", addr)
+		}
+	}
+	return fmt.Sprintf("%s (LAN trust, D7)", addr)
+}
+
+func joinDones(dones ...<-chan struct{}) <-chan struct{} {
+	out := make(chan struct{})
+	go func() {
+		defer close(out)
+		for _, d := range dones {
+			if d != nil {
+				<-d
+			}
+		}
+	}()
+	return out
+}
+
+// startAPIBinds serves srv.Addr and, when extraLoopbackAddr says so, also
+// 127.0.0.1 on the same port. Both Serve calls share srv. The extra bind is
+// started first so a LAN listen retry cannot delay loopback.
+func startAPIBinds(ctx context.Context, srv *http.Server, listen func(network, addr string) (net.Listener, error), opt retryOpts, logf func(string, ...any)) <-chan struct{} {
+	var dones []<-chan struct{}
+	if lb, ok := extraLoopbackAddr(srv.Addr); ok {
+		dones = append(dones, startAPIAddr(ctx, srv, lb, listen, opt, logf))
+	}
+	dones = append(dones, startAPIAddr(ctx, srv, srv.Addr, listen, opt, logf))
+	if len(dones) == 1 {
+		return dones[0]
+	}
+	return joinDones(dones...)
 }
 
 // newAPIServer is the LAN HTTP server. Shutdown cancels the base context so

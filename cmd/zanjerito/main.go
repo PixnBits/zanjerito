@@ -117,7 +117,7 @@ func main() {
 		apiSrv.NoteRain(rainPoller, rainErr)
 		apiSrv.NoteSoil(soilPoller, err)
 		httpSrv = newAPIServer(*listen, gate.Wrap(apiSrv))
-		apiDone = startAPI(ctx, httpSrv, listenTCP, retryOpts{}, log.Printf)
+		apiDone = startAPIBinds(ctx, httpSrv, listenTCP, retryOpts{}, log.Printf)
 		defer func() { _ = httpSrv.Close() }()
 	}
 

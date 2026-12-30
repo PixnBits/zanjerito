@@ -148,8 +148,12 @@ if ! grep -E '^Conflicts=lightdm.service getty@tty1.service$' "$UNIT" >/dev/null
 fi
 pass
 
-if ! grep -F 'ZAN_API=http://CONTROLLER_HOST:8080' "$EXAMPLE" >/dev/null; then
-    echo "example env missing placeholder ZAN_API" >&2
+if ! grep -F 'ZAN_API=http://127.0.0.1:8080' "$EXAMPLE" >/dev/null; then
+    echo "example env missing loopback ZAN_API" >&2
+    exit 1
+fi
+if ! grep -F 'CONTROLLER_HOST' "$EXAMPLE" >/dev/null; then
+    echo "example env should still mention the refused CONTROLLER_HOST placeholder" >&2
     exit 1
 fi
 if grep -E '^[[:space:]]*(export[[:space:]]+)?ZAN_ALLOW_WRITES=' "$EXAMPLE" >/dev/null; then
@@ -400,18 +404,35 @@ pass
 # --- --switch with the placeholder refuses; log is daemon-reload only ---
 reset_log
 D=$TMP/refuse
+mkdir -p "$D/etc/default"
+printf 'ZAN_API=http://CONTROLLER_HOST:8080\n' >"$D/etc/default/zan-kiosk"
+cp "$D/etc/default/zan-kiosk" "$D/env.before"
 if DESTDIR=$D SYSTEMCTL=$STUB LOG=$LOG "$INSTALL" --switch --bin "$FAKEBIN" >"$TMP/refuse.out" 2>"$TMP/refuse.err"; then
     echo "--switch with placeholder ZAN_API should fail" >&2
     exit 1
 fi
 grep -F 'refusing --switch' "$TMP/refuse.err" >/dev/null
-cmp "$EXAMPLE" "$D/etc/default/zan-kiosk"
+cmp "$D/env.before" "$D/etc/default/zan-kiosk"
 cmp "$TMP/reload.expect" "$LOG"
 if grep -E 'enable|set-default|disable|stop|start|zanjerito\.service' "$LOG" >/dev/null; then
     echo "refused --switch still switched" >&2
     cat "$LOG" >&2
     exit 1
 fi
+pass
+
+# --- --switch with packaged loopback default succeeds ---
+reset_log
+D=$TMP/switch-default
+DESTDIR=$D SYSTEMCTL=$STUB LOG=$LOG "$INSTALL" --switch --bin "$FAKEBIN" >/dev/null
+cmp "$EXAMPLE" "$D/etc/default/zan-kiosk"
+{
+    printf 'daemon-reload\n'
+    printf 'set-default multi-user.target\n'
+    printf 'disable lightdm\n'
+    printf 'enable zan-kiosk\n'
+} >"$TMP/switch-default.expect"
+cmp "$TMP/switch-default.expect" "$LOG"
 pass
 
 # --- --switch without --now, real API ---
@@ -554,11 +575,12 @@ printf '%s\n' "$out" >"$TMP/argv.out"
 cmp "$TMP/argv.expect" "$TMP/argv.out"
 pass
 
-if err=$(run_wrap ZAN_BIN=$ARGV 2>&1); then
-    echo "unset ZAN_API should fail" >&2
-    exit 1
-fi
-printf '%s\n' "$err" | grep -F 'ZAN_API is not set' >/dev/null
+out=$(run_wrap ZAN_BIN=$ARGV)
+printf '%s\n' "$out" >"$TMP/argv.out"
+{
+    printf '%s\n' --fb /dev/fb0 --api http://127.0.0.1:8080
+} >"$TMP/argv.expect"
+cmp "$TMP/argv.expect" "$TMP/argv.out"
 
 if err=$(run_wrap ZAN_BIN=$ARGV ZAN_API=http://CONTROLLER_HOST:8080 2>&1); then
     echo "placeholder ZAN_API should fail" >&2

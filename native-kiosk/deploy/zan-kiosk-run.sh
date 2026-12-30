@@ -278,12 +278,8 @@ prepare() {
 }
 
 run_kiosk() {
-    api=${ZAN_API-}
+    api=${ZAN_API:-http://127.0.0.1:8080}
     case $api in
-        '')
-            printf 'zan-kiosk-run: ZAN_API is not set. Edit /etc/default/zan-kiosk.\n' >&2
-            exit 1
-            ;;
         *CONTROLLER_HOST*)
             printf 'zan-kiosk-run: ZAN_API is still the placeholder (%s). Edit /etc/default/zan-kiosk.\n' "$api" >&2
             exit 1
