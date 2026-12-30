@@ -11,6 +11,7 @@
 #include "zk_fb.h"
 #include "zk_png.h"
 #include "zk_power.h"
+#include "zk_syspower.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -769,6 +770,10 @@ int main(int argc, char **argv)
     if (shot_file && !script) {
         rc = zk_snapshot_png(shot_file);
         goto out;
+    }
+    /* Shots and --script leave the real reboot runner unarmed. */
+    if (!memory_only) {
+        zk_sys_arm_real();
     }
     if ((fixture && fixture[0]) || (api && api[0])) {
         if (zk_data_start(&app) != 0) {

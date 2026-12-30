@@ -15,6 +15,8 @@ void zk_ui_power_inputs(zk_power_inputs_t *out);
 /* screen: zk_screen, or -1 to follow status (home, sheet closed).
  * pressed_target: zk_target_id, or 0 for none. pick_chip: station index, or -1. */
 void zk_ui_debug_set_view(int screen, int pressed_target, int pick_chip);
+/* Drop the shot override so a later tap changes the screen. Resets the idle clock. */
+void zk_ui_debug_clear_override(void);
 /* Rebuild from the current snapshot and flush immediately. */
 void zk_ui_refresh(void);
 /* Remember a fixture directory for later zk_data_start calls. Copies the path. */

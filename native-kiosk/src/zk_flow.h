@@ -27,7 +27,10 @@ typedef enum {
     ZK_TAP_OPEN_SCHEDULES,
     ZK_TAP_HOME,
     ZK_TAP_SCHED_NEXT,
-    ZK_TAP_OPEN_DIAG
+    ZK_TAP_OPEN_DIAG,
+    ZK_TAP_OPEN_RESTART,
+    ZK_TAP_OPEN_SHUTDOWN,
+    ZK_TAP_CONFIRM_POWER
 } zk_tap_effect_t;
 
 typedef struct {

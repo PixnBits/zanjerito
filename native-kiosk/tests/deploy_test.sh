@@ -11,6 +11,7 @@ ROLLBACK=$ROOT/deploy/rollback-desktop.sh
 RUN=$ROOT/deploy/zan-kiosk-run.sh
 UNIT=$ROOT/deploy/zan-kiosk.service
 EXAMPLE=$ROOT/deploy/zan-kiosk.default.example
+SUDOERS=$ROOT/deploy/zan-kiosk-power.sudoers
 DOC=$REPO/docs/native-kiosk-boot.md
 
 CHECKS=0
@@ -303,6 +304,8 @@ printf '%s\n' "$out" | grep -F 'DRY-RUN:' >/dev/null
 printf '%s\n' "$out" | grep -F 'daemon-reload' >/dev/null
 printf '%s\n' "$out" | grep -F 'install -m 755' >/dev/null
 printf '%s\n' "$out" | grep -F 'install -m 644' >/dev/null
+printf '%s\n' "$out" | grep -F 'install -m 440' >/dev/null
+printf '%s\n' "$out" | grep -F 'zan-kiosk-power' >/dev/null
 if printf '%s\n' "$out" | grep -E '(^| )(set-default|disable|enable|stop|start)( |$)' >/dev/null; then
     echo "dry-run install-only printed a switch command:" >&2
     printf '%s\n' "$out" >&2
@@ -392,6 +395,8 @@ cmp "$TMP/old.expect" "${baks[0]}"
 cmp "$RUN" "$D/opt/zanjerito/zan-kiosk-run.sh"
 cmp "$ROLLBACK" "$D/opt/zanjerito/rollback-desktop.sh"
 cmp "$UNIT" "$D/etc/systemd/system/zan-kiosk.service"
+[ "$(stat -c %a "$D/etc/sudoers.d/zan-kiosk-power")" = 440 ]
+cmp "$SUDOERS" "$D/etc/sudoers.d/zan-kiosk-power"
 printf 'daemon-reload\n' >"$TMP/reload.expect"
 cmp "$TMP/reload.expect" "$LOG"
 if grep -E 'enable|set-default|disable|stop|start|zanjerito\.service' "$LOG" >/dev/null; then
@@ -399,6 +404,22 @@ if grep -E 'enable|set-default|disable|stop|start|zanjerito\.service' "$LOG" >/d
     cat "$LOG" >&2
     exit 1
 fi
+pass
+
+# --- second install replaces the sudoers file and does not add a systemctl verb ---
+reset_log
+D=$TMP/sudoers-again
+DESTDIR=$D SYSTEMCTL=$STUB LOG=$LOG "$INSTALL" --bin "$FAKEBIN" >/dev/null
+cmp "$SUDOERS" "$D/etc/sudoers.d/zan-kiosk-power"
+# Mode 440 is not writable, and unlink is what a later install uses. The
+# owner can still chmod, which is enough to plant a stale body.
+chmod u+w "$D/etc/sudoers.d/zan-kiosk-power"
+printf 'replaced\n' >"$D/etc/sudoers.d/zan-kiosk-power"
+DESTDIR=$D SYSTEMCTL=$STUB LOG=$LOG "$INSTALL" --bin "$FAKEBIN" >/dev/null
+cmp "$SUDOERS" "$D/etc/sudoers.d/zan-kiosk-power"
+[ "$(stat -c %a "$D/etc/sudoers.d/zan-kiosk-power")" = 440 ]
+printf 'daemon-reload\ndaemon-reload\n' >"$TMP/reload-twice.expect"
+cmp "$TMP/reload-twice.expect" "$LOG"
 pass
 
 # --- --switch with the placeholder refuses; log is daemon-reload only ---

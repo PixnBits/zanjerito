@@ -42,7 +42,7 @@ int zk_action_run_body(char *dst, size_t cap, const char *station_id, int durati
     return ZK_OK;
 }
 
-static int post_or_ro(const zk_actions_t *a, const char *path, const char *body, int *http_status)
+static int post_or_ro(const zk_actions_t *a, const char *path, const char *body, int timeout_ms, int *http_status)
 {
     char resp[4096];
     int st = 0;
@@ -56,6 +56,9 @@ static int post_or_ro(const zk_actions_t *a, const char *path, const char *body,
     if (!body) {
         body = "";
     }
+    if (timeout_ms <= 0) {
+        timeout_ms = 5000;
+    }
     if (!a->allow_writes) {
         fprintf(stderr, "read-only: would POST %s %s\n", path, body);
         return ZK_RO;
@@ -63,7 +66,7 @@ static int post_or_ro(const zk_actions_t *a, const char *path, const char *body,
     if (!a->base[0]) {
         return ZK_ERR_ARG;
     }
-    rc = zk_http_post(a->base, path, body, 5000, resp, sizeof(resp), &st);
+    rc = zk_http_post(a->base, path, body, timeout_ms, resp, sizeof(resp), &st);
     if (http_status) {
         *http_status = st;
     }
@@ -78,17 +81,22 @@ static int post_or_ro(const zk_actions_t *a, const char *path, const char *body,
 
 int zk_action_stop(const zk_actions_t *a, int *http_status)
 {
-    return post_or_ro(a, "/api/run/cancel", "", http_status);
+    return post_or_ro(a, "/api/run/cancel", "", 5000, http_status);
+}
+
+int zk_action_stop_ms(const zk_actions_t *a, int timeout_ms, int *http_status)
+{
+    return post_or_ro(a, "/api/run/cancel", "", timeout_ms, http_status);
 }
 
 int zk_action_pause(const zk_actions_t *a, const char *body, int *http_status)
 {
-    return post_or_ro(a, "/api/pause", body, http_status);
+    return post_or_ro(a, "/api/pause", body, 5000, http_status);
 }
 
 int zk_action_resume(const zk_actions_t *a, int *http_status)
 {
-    return post_or_ro(a, "/api/pause/resume", "", http_status);
+    return post_or_ro(a, "/api/pause/resume", "", 5000, http_status);
 }
 
 int zk_action_run(const zk_actions_t *a, const char *body, int *http_status)
@@ -118,5 +126,5 @@ int zk_action_run(const zk_actions_t *a, const char *body, int *http_status)
     if (snprintf(path, sizeof path, "/api/stations/%s/run", id) >= (int)sizeof path) {
         return ZK_ERR_OVERFLOW;
     }
-    return post_or_ro(a, path, json, http_status);
+    return post_or_ro(a, path, json, 5000, http_status);
 }

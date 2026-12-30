@@ -93,7 +93,7 @@ static void test_every_screen(void)
     static const enum zk_screen screens[] = {
         ZK_SCREEN_HOME,           ZK_SCREEN_SHEET_RUN, ZK_SCREEN_SHEET_ANYWAY,
         ZK_SCREEN_SHEET_STOP_STATION, ZK_SCREEN_SHEET_STOP_ALL, ZK_SCREEN_SHEET_OVERLAP, ZK_SCREEN_SCHEDULES,
-        ZK_SCREEN_DIAGNOSTICS};
+        ZK_SCREEN_DIAGNOSTICS, ZK_SCREEN_SHEET_RESTART, ZK_SCREEN_SHEET_POWEROFF};
     static const int counts[] = {0, 1, 4, 5, 6, 8};
     int s, c, paused, offline, overlap, minutes;
     for (s = 0; s < (int)(sizeof screens / sizeof screens[0]); s++) {
@@ -500,6 +500,82 @@ static void test_schedules_layout(void)
     n = zk_layout_targets(ZK_SCREEN_DIAGNOSTICS, &in, t, 32);
     TCHECK(has_id(t, n, ZK_TARGET_STOP) && has_id(t, n, ZK_TARGET_HOME), "offline diag bar");
     TCHECK(!has_id(t, n, ZK_TARGET_PAUSE) && !has_id(t, n, ZK_TARGET_DETAILS), "offline diag locks pause");
+    TCHECK(has_id(t, n, ZK_TARGET_RESTART) && has_id(t, n, ZK_TARGET_SHUTDOWN), "offline diag keeps power");
+}
+
+static void test_diag_power_buttons(void)
+{
+    zk_layout_in in;
+    zk_layout_rects L;
+    zk_target t[32];
+    int n;
+    const zk_target *restart;
+    const zk_target *shutdown;
+    const zk_target *cancel;
+    const zk_target *confirm;
+    memset(&in, 0, sizeof in);
+    in.n_stations = 4;
+    zk_layout_rects_of(ZK_SCREEN_DIAGNOSTICS, &in, &L);
+    TEQ_I(L.restart.x, ZK_PWR_BTN_X);
+    TEQ_I(L.restart.y, ZK_PWR_RESTART_Y);
+    TEQ_I(L.restart.w, ZK_PWR_BTN_W);
+    TEQ_I(L.restart.h, ZK_PWR_BTN_H);
+    TEQ_I(L.shutdown.x, ZK_PWR_BTN_X);
+    TEQ_I(L.shutdown.w, ZK_PWR_BTN_W);
+    TEQ_I(L.shutdown.h, ZK_PWR_BTN_H);
+    TEQ_I(L.shutdown.y, L.restart.y + L.restart.h + ZK_GAP_MIN);
+    TCHECK(L.restart.x > ZK_SCREEN_W / 2, "restart is left of center");
+    TEQ_I(L.restart.x + L.restart.w, ZK_SHEET_X + ZK_SHEET_W - 24);
+    TEQ_I(L.shutdown.y + L.shutdown.h, 302);
+    TCHECK(ZK_BAR_Y - (L.shutdown.y + L.shutdown.h) >= ZK_GAP_MIN, "shutdown meets the bar");
+    n = zk_layout_targets(ZK_SCREEN_DIAGNOSTICS, &in, t, 32);
+    TCHECK(has_id(t, n, ZK_TARGET_RESTART) && has_id(t, n, ZK_TARGET_SHUTDOWN), "diag power targets");
+    TCHECK(has_id(t, n, ZK_TARGET_STOP) && has_id(t, n, ZK_TARGET_HOME), "diag bar with power");
+    restart = find_id(t, n, ZK_TARGET_RESTART);
+    shutdown = find_id(t, n, ZK_TARGET_SHUTDOWN);
+    TCHECK(restart && shutdown, "power rects");
+    if (restart && shutdown) {
+        TEQ_I(restart->rect.x, ZK_PWR_BTN_X);
+        TEQ_I(shutdown->rect.y - (restart->rect.y + restart->rect.h), ZK_GAP_MIN);
+    }
+    TEQ_I(zk_layout_hit_is_stop(ZK_SCREEN_DIAGNOSTICS, &in, 594, 412), 1);
+    check_targets(ZK_SCREEN_DIAGNOSTICS, &in, "diag power");
+
+    zk_layout_rects_of(ZK_SCREEN_SHEET_RESTART, &in, &L);
+    TEQ_I(L.sheet.h, ZK_SHEET_H);
+    TEQ_I(L.cancel.x, ZK_PWR_CANCEL_X);
+    TEQ_I(L.cancel.y, ZK_PWR_CANCEL_Y);
+    TEQ_I(L.cancel.w, ZK_PWR_CANCEL_W);
+    TEQ_I(L.cancel.h, ZK_PWR_CANCEL_H);
+    TEQ_I(L.confirm.x, L.cancel.x + L.cancel.w + ZK_GAP_MIN);
+    TEQ_I(L.confirm.y, ZK_PWR_CONFIRM_Y);
+    TEQ_I(L.confirm.w, ZK_PWR_CONFIRM_W);
+    TEQ_I(L.confirm.h, ZK_PWR_CONFIRM_H);
+    TEQ_I(L.confirm.x + L.confirm.w, ZK_SHEET_X + ZK_SHEET_W - 24);
+    n = zk_layout_targets(ZK_SCREEN_SHEET_RESTART, &in, t, 32);
+    TCHECK(has_id(t, n, ZK_TARGET_CANCEL) && has_id(t, n, ZK_TARGET_POWER_CONFIRM), "restart confirm targets");
+    TCHECK(has_id(t, n, ZK_TARGET_STOP) && has_id(t, n, ZK_TARGET_HOME), "restart confirm bar");
+    TCHECK(!has_id(t, n, ZK_TARGET_RESTART) && !has_id(t, n, ZK_TARGET_SHUTDOWN), "confirm hides the diag buttons");
+    TCHECK(!has_id(t, n, ZK_TARGET_RUN) && !has_id(t, n, ZK_TARGET_STOP_ALL), "confirm is not run or stop-all");
+    cancel = find_id(t, n, ZK_TARGET_CANCEL);
+    confirm = find_id(t, n, ZK_TARGET_POWER_CONFIRM);
+    TCHECK(cancel && confirm, "confirm rects");
+    if (cancel && confirm) {
+        TEQ_I(confirm->rect.x - (cancel->rect.x + cancel->rect.w), ZK_GAP_MIN);
+    }
+    TEQ_I(zk_layout_hit_is_stop(ZK_SCREEN_SHEET_RESTART, &in, 594, 412), 1);
+    check_targets(ZK_SCREEN_SHEET_RESTART, &in, "restart confirm");
+
+    n = zk_layout_targets(ZK_SCREEN_SHEET_POWEROFF, &in, t, 32);
+    TCHECK(has_id(t, n, ZK_TARGET_CANCEL) && has_id(t, n, ZK_TARGET_POWER_CONFIRM), "shutdown confirm targets");
+    TCHECK(has_id(t, n, ZK_TARGET_STOP), "shutdown confirm stop");
+    TEQ_I(zk_layout_hit_is_stop(ZK_SCREEN_SHEET_POWEROFF, &in, 594, 412), 1);
+    check_targets(ZK_SCREEN_SHEET_POWEROFF, &in, "shutdown confirm");
+    in.offline = 1;
+    n = zk_layout_targets(ZK_SCREEN_SHEET_POWEROFF, &in, t, 32);
+    TCHECK(has_id(t, n, ZK_TARGET_STOP) && has_id(t, n, ZK_TARGET_POWER_CONFIRM), "offline confirm stays");
+    TCHECK(!has_id(t, n, ZK_TARGET_PAUSE), "offline confirm locks pause");
+    TEQ_I(zk_layout_hit_is_stop(ZK_SCREEN_SHEET_STOP_ALL, &in, 594, 412), 0);
 }
 
 static void test_stop_pending_targets(void)
@@ -539,6 +615,7 @@ int main(void)
     test_schedules_layout();
     test_stop_pending_targets();
     test_every_screen();
+    test_diag_power_buttons();
     test_dimmed_stop_passes();
     return zk_test_report("test_layout");
 }

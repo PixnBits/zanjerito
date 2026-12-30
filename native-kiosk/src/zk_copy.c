@@ -1111,6 +1111,14 @@ void zk_view_build(const zk_copy_src_t *src, const zk_view_in_t *in, zk_view_t *
         zk_str_copy(out->sheet.title, sizeof out->sheet.title,
                     out->overlap_title[0] ? out->overlap_title : "Two programs overlap");
         zk_str_copy(out->sheet.body, sizeof out->sheet.body, out->overlap_body);
+    } else if (in->sheet_kind == ZK_SHEET_RESTART) {
+        zk_str_copy(out->sheet.label, sizeof out->sheet.label, ZK_PWR_RESTART_LABEL);
+        zk_str_copy(out->sheet.title, sizeof out->sheet.title, ZK_PWR_RESTART_TITLE);
+        zk_str_copy(out->sheet.body, sizeof out->sheet.body, ZK_PWR_RESTART_BODY);
+    } else if (in->sheet_kind == ZK_SHEET_POWEROFF) {
+        zk_str_copy(out->sheet.label, sizeof out->sheet.label, ZK_PWR_SHUTDOWN_LABEL);
+        zk_str_copy(out->sheet.title, sizeof out->sheet.title, ZK_PWR_SHUTDOWN_TITLE);
+        zk_str_copy(out->sheet.body, sizeof out->sheet.body, ZK_PWR_SHUTDOWN_BODY);
     }
     fill_sched(src, in, out);
 }

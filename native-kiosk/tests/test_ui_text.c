@@ -7,12 +7,14 @@
 #include "zk_diag.h"
 #include "zk_flow.h"
 #include "zk_layout.h"
+#include "zk_syspower.h"
 
 #include "generated/zk_fonts.h"
 
 #include <dirent.h>
 #include <stdint.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 static int ends_ellipsis(const char *s)
@@ -3285,7 +3287,7 @@ static void test_diagnostics_screen(void)
     addr = find_box(b, n, "diag_v3");
     TCHECK(title && title->visible, "diagnostics title");
     if (title) {
-        TEQ_S(title->text, ZK_DIAG_READ);
+        TEQ_S(title->text, ZK_DIAG_TITLE);
     }
     TCHECK(addr && addr->visible, "diagnostics address");
     if (addr) {
@@ -3364,6 +3366,268 @@ static void test_rain_theme(void)
     zk_ui_refresh();
 }
 
+typedef struct {
+    int stops;
+    int execs;
+    int argc;
+    char file[64];
+    char arg[4][64];
+} pwr_cap_t;
+
+static void pwr_stop(void *ctx)
+{
+    ((pwr_cap_t *)ctx)->stops++;
+}
+
+static int pwr_exec(const char *file, char *const argv[], void *ctx)
+{
+    pwr_cap_t *c = ctx;
+    int i;
+    c->execs++;
+    snprintf(c->file, sizeof c->file, "%s", file ? file : "");
+    c->argc = 0;
+    for (i = 0; argv && argv[i] && i < 4; i++) {
+        snprintf(c->arg[i], sizeof c->arg[i], "%s", argv[i]);
+        c->argc++;
+    }
+    return 0;
+}
+
+static void sleep_ms(int ms)
+{
+    struct timespec ts;
+    ts.tv_sec = ms / 1000;
+    ts.tv_nsec = (long)(ms % 1000) * 1000000L;
+    nanosleep(&ts, NULL);
+}
+
+static void tap_xy(int x, int y)
+{
+    zk_ui_debug_tap(x, y);
+    sleep_ms(350);
+}
+
+static void expect_inside(const zk_ui_label_box_t *w, const char *tag)
+{
+    TCHECK(w && w->visible, "%s hidden", tag);
+    if (!w || !w->visible) {
+        return;
+    }
+    TCHECK(w->x >= w->parent_x && w->y >= w->parent_y, "%s outside", tag);
+    TCHECK(w->x + w->w <= w->parent_x + w->parent_w + 1, "%s clips wide %d", tag, w->w);
+    TCHECK(w->y + w->h <= w->parent_y + w->parent_h + 1, "%s clips tall", tag);
+}
+
+static void expect_power_argv(const pwr_cap_t *c, const char *verb)
+{
+    TEQ_S(c->file, "/usr/bin/sudo");
+    TEQ_I(c->argc, 4);
+    TEQ_S(c->arg[0], "/usr/bin/sudo");
+    TEQ_S(c->arg[1], "-n");
+    TEQ_S(c->arg[2], "/usr/bin/systemctl");
+    TEQ_S(c->arg[3], verb);
+}
+
+static const zk_ui_label_box_t *need_box(zk_ui_label_box_t *b, int cap, const char *id)
+{
+    int n = grab(b, cap);
+    return n > 0 ? find_box(b, n, id) : NULL;
+}
+
+/* Confirm sheets stay above the bar. The stub runs only after Confirm. */
+static void test_diag_power_confirm(void)
+{
+    zk_ui_label_box_t b[96];
+    zk_diag_view_t v;
+    pwr_cap_t cap;
+    const zk_ui_label_box_t *restart;
+    const zk_ui_label_box_t *shutdown;
+    const zk_ui_label_box_t *stop;
+    const zk_ui_label_box_t *title;
+    const zk_ui_label_box_t *body;
+    const zk_ui_label_box_t *addr;
+    const zk_ui_label_box_t *key;
+    int rx;
+    int ry;
+    int sx;
+    int sy;
+    int cx;
+    int cy;
+    int fx;
+    int fy;
+
+    memset(&v, 0, sizeof v);
+    snprintf(v.wifi, sizeof v.wifi, "Up, connected");
+    snprintf(v.signal, sizeof v.signal, "-42 dBm");
+    snprintf(v.rate, sizeof v.rate, "72.2 Mbit/s");
+    snprintf(v.address, sizeof v.address, "192.0.2.10, 198.51.100.20");
+    snprintf(v.gateway, sizeof v.gateway, "Reachable");
+    snprintf(v.loopback, sizeof v.loopback, "Answers");
+    snprintf(v.lan, sizeof v.lan, "Answers");
+    snprintf(v.last_poll, sizeof v.last_poll, "3:04 PM");
+    snprintf(v.uptime, sizeof v.uptime, "1d 2h");
+    snprintf(v.kiosk_ver, sizeof v.kiosk_ver, "dev");
+    snprintf(v.daemon_ver, sizeof v.daemon_ver, "dev");
+    zk_diag_live_debug_set(&v);
+    memset(&cap, 0, sizeof cap);
+    zk_sys_set_hooks(pwr_stop, &cap, pwr_exec, &cap);
+    zk_ui_debug_set_view(ZK_SCREEN_DIAGNOSTICS, 0, -1);
+    zk_ui_refresh();
+
+    restart = need_box(b, 96, "restart_word");
+    shutdown = need_box(b, 96, "shutdown_word");
+    stop = need_box(b, 96, "stop_word");
+    title = need_box(b, 96, "diag_title");
+    addr = need_box(b, 96, "diag_v3");
+    TCHECK(title && title->visible, "power diag title");
+    if (title) {
+        TEQ_S(title->text, ZK_DIAG_TITLE);
+    }
+    expect_inside(restart, "restart");
+    expect_inside(shutdown, "shutdown");
+    if (restart) {
+        TEQ_S(restart->text, ZK_WORD_RESTART_PI);
+        TEQ_I(restart->parent_x, ZK_PWR_BTN_X);
+        TEQ_I(restart->parent_y, ZK_PWR_RESTART_Y);
+        TEQ_I(restart->parent_w, ZK_PWR_BTN_W);
+        TEQ_I(restart->parent_h, ZK_PWR_BTN_H);
+        TCHECK(restart->parent_x > ZK_SCREEN_W / 2, "restart button is left of center");
+    }
+    if (shutdown) {
+        TEQ_S(shutdown->text, ZK_WORD_SHUTDOWN_PI);
+        TEQ_I(shutdown->parent_x, ZK_PWR_BTN_X);
+        TEQ_I(shutdown->parent_y, ZK_PWR_SHUT_Y);
+        TEQ_I(shutdown->parent_w, ZK_PWR_BTN_W);
+        TEQ_I(shutdown->parent_h, ZK_PWR_BTN_H);
+    }
+    if (restart && shutdown) {
+        TEQ_I(shutdown->parent_y - (restart->parent_y + restart->parent_h), ZK_GAP_MIN);
+    }
+    if (addr && restart) {
+        TCHECK(addr->x + addr->w <= restart->parent_x - ZK_GAP_MIN, "address runs into Restart");
+    }
+    key = need_box(b, 96, "diag_k0");
+    if (key) {
+        TEQ_S(key->text, "Wi-Fi");
+    }
+    key = need_box(b, 96, "diag_k2");
+    if (key) {
+        TEQ_S(key->text, "Link rate");
+    }
+    key = need_box(b, 96, "diag_k5");
+    if (key) {
+        TEQ_S(key->text, "Loopback");
+    }
+    key = need_box(b, 96, "diag_k7");
+    if (key) {
+        TEQ_S(key->text, "Last poll");
+    }
+    TCHECK(stop && stop->visible, "STOP hidden on diagnostics");
+    TEQ_I(zk_ui_hit_is_stop(594, 412), 1);
+    TEQ_I(cap.execs, 0);
+    TEQ_I(cap.stops, 0);
+
+    zk_ui_debug_clear_override();
+    rx = ZK_PWR_BTN_X + ZK_PWR_BTN_W / 2;
+    ry = ZK_PWR_RESTART_Y + ZK_PWR_BTN_H / 2;
+    sx = ZK_PWR_BTN_X + ZK_PWR_BTN_W / 2;
+    sy = ZK_PWR_SHUT_Y + ZK_PWR_BTN_H / 2;
+    cx = ZK_PWR_CANCEL_X + ZK_PWR_CANCEL_W / 2;
+    cy = ZK_PWR_CANCEL_Y + ZK_PWR_CANCEL_H / 2;
+    fx = ZK_PWR_CONFIRM_X + ZK_PWR_CONFIRM_W / 2;
+    fy = ZK_PWR_CONFIRM_Y + ZK_PWR_CONFIRM_H / 2;
+
+    tap_xy(rx, ry);
+    TEQ_I(cap.execs, 0);
+    TEQ_I(cap.stops, 0);
+    title = need_box(b, 96, "sheet_title");
+    body = need_box(b, 96, "sheet_body");
+    TCHECK(title && title->visible, "restart title");
+    if (title) {
+        TEQ_S(title->text, ZK_PWR_RESTART_TITLE);
+    }
+    if (body) {
+        TEQ_S(body->text, ZK_PWR_RESTART_BODY);
+    }
+    title = need_box(b, 96, "sheet_label");
+    if (title) {
+        TEQ_S(title->text, ZK_PWR_RESTART_LABEL);
+    }
+    title = need_box(b, 96, "confirm_word");
+    if (title) {
+        TEQ_S(title->text, ZK_WORD_CONFIRM);
+        TCHECK(title->visible, "confirm hidden");
+    }
+    title = need_box(b, 96, "cancel_word");
+    if (title) {
+        TEQ_S(title->text, ZK_WORD_CANCEL);
+        TCHECK(title->visible, "cancel hidden");
+    }
+    restart = need_box(b, 96, "restart_word");
+    TCHECK(!restart || !restart->visible, "restart stays up on its confirm sheet");
+    stop = need_box(b, 96, "stop_word");
+    TCHECK(stop && stop->visible, "STOP hidden on restart confirm");
+    TEQ_I(zk_ui_hit_is_stop(594, 412), 1);
+
+    tap_xy(cx, cy);
+    TEQ_I(cap.execs, 0);
+    TEQ_I(cap.stops, 0);
+    title = need_box(b, 96, "diag_title");
+    TCHECK(title && title->visible, "cancel left diagnostics");
+    if (title) {
+        TEQ_S(title->text, ZK_DIAG_TITLE);
+    }
+    TEQ_I(zk_ui_hit_is_stop(594, 412), 1);
+
+    tap_xy(rx, ry);
+    TEQ_I(cap.execs, 0);
+    tap_xy(fx, fy);
+    TEQ_I(cap.stops, 1);
+    TEQ_I(cap.execs, 1);
+    expect_power_argv(&cap, "reboot");
+    tap_xy(fx, fy);
+    TEQ_I(cap.execs, 1);
+    TEQ_I(cap.stops, 1);
+    stop = need_box(b, 96, "stop_word");
+    TCHECK(stop && stop->visible, "STOP hidden after restart confirm");
+    TEQ_I(zk_ui_hit_is_stop(594, 412), 1);
+
+    tap_xy(cx, cy);
+    TEQ_I(cap.execs, 1);
+    tap_xy(sx, sy);
+    TEQ_I(cap.execs, 1);
+    TEQ_I(cap.stops, 1);
+    title = need_box(b, 96, "sheet_title");
+    body = need_box(b, 96, "sheet_body");
+    if (title) {
+        TEQ_S(title->text, ZK_PWR_SHUTDOWN_TITLE);
+    }
+    if (body) {
+        TEQ_S(body->text, ZK_PWR_SHUTDOWN_BODY);
+    }
+    stop = need_box(b, 96, "stop_word");
+    TCHECK(stop && stop->visible, "STOP hidden on shutdown confirm");
+    TEQ_I(zk_ui_hit_is_stop(594, 412), 1);
+    tap_xy(cx, cy);
+    TEQ_I(cap.execs, 1);
+    TEQ_I(cap.stops, 1);
+    title = need_box(b, 96, "diag_title");
+    TCHECK(title && title->visible, "shutdown cancel left diagnostics");
+
+    tap_xy(sx, sy);
+    tap_xy(fx, fy);
+    TEQ_I(cap.stops, 2);
+    TEQ_I(cap.execs, 2);
+    expect_power_argv(&cap, "poweroff");
+    TEQ_I(zk_sys_debug_real_spawns(), 0);
+    TEQ_I(zk_ui_hit_is_stop(594, 412), 1);
+
+    zk_sys_set_hooks(NULL, NULL, NULL, NULL);
+    zk_diag_live_debug_set(NULL);
+    zk_ui_debug_set_view(ZK_SCREEN_HOME, 0, -1);
+    zk_ui_refresh();
+}
+
 int main(void)
 {
     zk_platform_opts_t opts;
@@ -3401,6 +3665,7 @@ int main(void)
     test_glyphs();
     test_rain_theme();
     test_diagnostics_screen();
+    test_diag_power_confirm();
     test_rain_fill_right();
     zk_data_stop();
     lv_deinit();
