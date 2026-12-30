@@ -4,6 +4,7 @@
 #include "platform.h"
 #include "ui.h"
 #include "zk_copy.h"
+#include "zk_diag.h"
 #include "zk_flow.h"
 #include "zk_layout.h"
 
@@ -1250,6 +1251,10 @@ static void test_pending_headline(void)
     if (sub) {
         TEQ_S(sub->text, ZK_STOP_PENDING_OFFLINE);
     }
+    {
+        const zk_ui_label_box_t *det = find_box(b, n, "details_word");
+        TCHECK(det && !det->visible, "details during a pending stop");
+    }
     zk_data_debug_force_stale(0);
     zk_ui_debug_set_stop(-1);
 }
@@ -2461,7 +2466,7 @@ static void test_sched_longname(void)
             TEQ_I(meta1->w, 350);
         }
         if (note) {
-            TEQ_I(note->w, 350);
+            TEQ_I(note->w, 262);
         }
     }
     zk_ui_debug_set_sched(2);
@@ -3203,6 +3208,101 @@ static void test_rain_fill_right(void)
 /* Gauge chrome follows the hero. Pause is the only dark hero. A qualifying
  * total is drawn on the first refresh of that snapshot; a paused snapshot
  * with no total stays hidden. */
+static void test_diagnostics_screen(void)
+{
+    zk_ui_label_box_t b[96];
+    zk_diag_view_t v;
+    int n;
+    const zk_ui_label_box_t *det;
+    const zk_ui_label_box_t *word;
+    const zk_ui_label_box_t *note;
+    const zk_ui_label_box_t *sub;
+    const zk_ui_label_box_t *title;
+    const zk_ui_label_box_t *addr;
+    int i;
+
+    TCHECK(load_fix("dc-offline-6", ZK_SCREEN_HOME) == 0, "load offline details");
+    zk_data_debug_force_stale(1);
+    zk_ui_refresh();
+    n = grab(b, 96);
+    det = find_box(b, n, "details_word");
+    sub = find_box(b, n, "hero_secondary");
+    TCHECK(det && det->visible, "offline details hidden");
+    if (det) {
+        TEQ_S(det->text, ZK_WORD_DETAILS);
+        TEQ_I(det->parent_x, ZK_DETAILS_X);
+        TEQ_I(det->parent_y, ZK_DETAILS_Y);
+        TEQ_I(det->parent_w, ZK_DETAILS_W);
+        TEQ_I(det->parent_h, ZK_DETAILS_H);
+    }
+    TCHECK(sub && sub->visible, "offline secondary hidden");
+    if (sub) {
+        TEQ_S(sub->text, "Check the controller power and Wi-Fi");
+    }
+    if (det && sub) {
+        TCHECK(!overlaps(det, sub), "details overlaps the offline secondary");
+        TCHECK(sub->y + sub->h <= det->parent_y, "secondary enters the details control");
+    }
+    zk_data_debug_force_stale(0);
+    zk_ui_refresh();
+    n = grab(b, 96);
+    det = find_box(b, n, "details_word");
+    TCHECK(det && !det->visible, "details shown while the controller answers");
+
+    TCHECK(load_fix("dc-schedules-4", ZK_SCREEN_SCHEDULES) == 0, "load schedules diagnostics");
+    n = grab(b, 96);
+    word = find_box(b, n, "diag_word");
+    note = find_box(b, n, "sched_note");
+    TCHECK(word && word->visible, "schedules diagnostics hidden");
+    if (word) {
+        TEQ_S(word->text, ZK_WORD_DIAGNOSTICS);
+        TEQ_I(word->parent_x, ZK_DIAG_BTN_X);
+        TEQ_I(word->parent_y, ZK_DIAG_BTN_Y);
+        TEQ_I(word->parent_w, ZK_DIAG_BTN_W);
+        TEQ_I(word->parent_h, ZK_DIAG_BTN_H);
+    }
+    if (word && note && note->visible) {
+        TCHECK(!overlaps(word, note), "diagnostics overlaps the phone note");
+    }
+
+    memset(&v, 0, sizeof v);
+    snprintf(v.wifi, sizeof v.wifi, "Up, connected");
+    snprintf(v.signal, sizeof v.signal, "-42 dBm");
+    snprintf(v.rate, sizeof v.rate, "72.2 Mbit/s");
+    snprintf(v.address, sizeof v.address, "192.0.2.10, 198.51.100.20");
+    snprintf(v.gateway, sizeof v.gateway, "Reachable");
+    snprintf(v.loopback, sizeof v.loopback, "Answers");
+    snprintf(v.lan, sizeof v.lan, "Answers");
+    snprintf(v.last_poll, sizeof v.last_poll, "3:04 PM");
+    snprintf(v.uptime, sizeof v.uptime, "1d 2h");
+    snprintf(v.kiosk_ver, sizeof v.kiosk_ver, "dev");
+    snprintf(v.daemon_ver, sizeof v.daemon_ver, "dev");
+    zk_diag_live_debug_set(&v);
+    zk_ui_debug_set_view(ZK_SCREEN_DIAGNOSTICS, 0, -1);
+    zk_ui_refresh();
+    n = grab(b, 96);
+    title = find_box(b, n, "diag_title");
+    addr = find_box(b, n, "diag_v3");
+    TCHECK(title && title->visible, "diagnostics title");
+    if (title) {
+        TEQ_S(title->text, ZK_DIAG_READ);
+    }
+    TCHECK(addr && addr->visible, "diagnostics address");
+    if (addr) {
+        TEQ_S(addr->text, "192.0.2.10, 198.51.100.20");
+    }
+    for (i = 0; i < n; i++) {
+        if (!b[i].visible || strncmp(b[i].id, "diag_", 5) != 0) {
+            continue;
+        }
+        TCHECK(strstr(b[i].text, "DocNet") == NULL, "diagnostics shows a network name");
+        TCHECK(strstr(b[i].text, "02:00:00:00:00:01") == NULL, "diagnostics shows a hardware address");
+    }
+    word = find_box(b, n, "stop_word");
+    TCHECK(word && word->visible, "STOP hidden on diagnostics");
+    zk_diag_live_debug_set(NULL);
+}
+
 static void test_rain_theme(void)
 {
     zk_ui_label_box_t b[96];
@@ -3300,6 +3400,7 @@ int main(void)
     test_running_icon();
     test_glyphs();
     test_rain_theme();
+    test_diagnostics_screen();
     test_rain_fill_right();
     zk_data_stop();
     lv_deinit();

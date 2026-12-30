@@ -835,7 +835,7 @@ int zk_parse_kiosk(const char *json, zk_kiosk_t *out)
         present_wrong(root, "next_run", is_object_or_null) ||
         present_wrong(root, "next_effective_run", is_object_or_null) ||
         present_wrong(root, "run", is_object_or_null) || present_wrong(root, "stations", is_array) ||
-        present_wrong(root, "soil", is_object)) {
+        present_wrong(root, "soil", is_object) || present_wrong(root, "version", is_string)) {
         cJSON_Delete(root);
         return ZK_ERR_PARSE;
     }
@@ -887,6 +887,7 @@ int zk_parse_kiosk(const char *json, zk_kiosk_t *out)
     if (parse_soil_obj(soil, &out->soil) != 0) {
         goto done;
     }
+    jstr(root, "version", out->version, sizeof out->version);
     if (out->has_run) {
         out->watering = 1;
     }

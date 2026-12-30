@@ -84,6 +84,9 @@ type kioskSoil struct {
 	UpdatedAt *string `json:"updated_at"`
 }
 
+// kioskVersion is the daemon string the wall screen shows. The binary is not stamped.
+var kioskVersion = "dev"
+
 type kioskBody struct {
 	Now            string         `json:"now"`
 	Timezone       string         `json:"timezone"`
@@ -100,6 +103,7 @@ type kioskBody struct {
 	Run            *kioskRun      `json:"run"`
 	Stations       []kioskStation `json:"stations"`
 	Soil           kioskSoil      `json:"soil"`
+	Version        string         `json:"version"`
 }
 
 // handleKiosk is the read-only snapshot for the native kiosk and Home.
@@ -136,6 +140,7 @@ func (s *Server) handleKiosk(w http.ResponseWriter, _ *http.Request) {
 		NextEffective:  effectiveFire(f.Schedules, loc, detail, next),
 		Stations:       kioskStations(f, st, prog, running, view),
 		Soil:           soilFromView(view),
+		Version:        kioskVersion,
 	}
 	if running {
 		body.Run = runFromProgress(prog, loc, f.Stations)

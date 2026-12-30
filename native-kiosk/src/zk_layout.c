@@ -141,7 +141,7 @@ void zk_layout_rects_of(enum zk_screen screen, const zk_layout_in *in, zk_layout
             out->ok = R(524, 232, 240, 96);
         }
     }
-    if (screen == ZK_SCREEN_SCHEDULES) {
+    if (screen == ZK_SCREEN_SCHEDULES || screen == ZK_SCREEN_DIAGNOSTICS) {
         out->sheet = R(ZK_SHEET_X, ZK_SHEET_Y, ZK_SHEET_W, ZK_SHEET_H);
     }
 }
@@ -187,8 +187,22 @@ int zk_layout_targets(enum zk_screen screen, const zk_layout_in *in, zk_target o
                     n = push(out, n, max, ZK_TARGET_PAUSE, L.pause, ZK_KIND_BUTTON);
                 }
             }
+            n = push(out, n, max, ZK_TARGET_DIAG, R(ZK_DIAG_BTN_X, ZK_DIAG_BTN_Y, ZK_DIAG_BTN_W, ZK_DIAG_BTN_H),
+                     ZK_KIND_BUTTON);
             if (in->n_schedules > 2) {
                 n = push(out, n, max, ZK_TARGET_SCHED_NEXT, L.next, ZK_KIND_BUTTON);
+            }
+            return n;
+        }
+        if (screen == ZK_SCREEN_DIAGNOSTICS) {
+            n = push(out, n, max, ZK_TARGET_STOP, L.stop, ZK_KIND_BUTTON);
+            n = push(out, n, max, ZK_TARGET_HOME, L.sched, ZK_KIND_BUTTON);
+            if (!locked) {
+                if (in->paused) {
+                    n = push(out, n, max, ZK_TARGET_RESUME, L.pause, ZK_KIND_BUTTON);
+                } else {
+                    n = push(out, n, max, ZK_TARGET_PAUSE, L.pause, ZK_KIND_BUTTON);
+                }
             }
             return n;
         }
@@ -231,6 +245,10 @@ int zk_layout_targets(enum zk_screen screen, const zk_layout_in *in, zk_target o
             n = push(out, n, max, ZK_TARGET_SCHEDULES, L.sched, ZK_KIND_BUTTON);
         } else if (sheet != ZK_SHEET_NONE && in->paused && !locked) {
             n = push(out, n, max, ZK_TARGET_RESUME, L.pause, ZK_KIND_BUTTON);
+        }
+        if (sheet == ZK_SHEET_NONE && in->details && !in->stop_pending) {
+            n = push(out, n, max, ZK_TARGET_DETAILS, R(ZK_DETAILS_X, ZK_DETAILS_Y, ZK_DETAILS_W, ZK_DETAILS_H),
+                     ZK_KIND_BUTTON);
         }
     }
     return n;

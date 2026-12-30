@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "zk_http.h"
 
 #include "zk_model.h"
@@ -141,7 +142,7 @@ static int connect_host(const char *host, int port, int64_t deadline_ms, int *ou
         addr.sin_port = htons((uint16_t)port);
         freeaddrinfo(res);
     }
-    fd = socket(AF_INET, SOCK_STREAM, 0);
+    fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) {
         return ZK_ERR_IO;
     }

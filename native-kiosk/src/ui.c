@@ -4,6 +4,7 @@
 #include "platform.h"
 #include "zk_actions.h"
 #include "zk_copy.h"
+#include "zk_diag.h"
 #include "zk_flow.h"
 #include "zk_layout.h"
 #include "zk_model.h"
@@ -53,7 +54,7 @@ enum {
     COL_ON_FILL = 0xBFEDE6
 };
 
-enum { HIT_N = ZK_TARGET_SCHED_NEXT + 1, TG_MAX = 24 };
+enum { HIT_N = ZK_TARGET_DETAILS + 1, TG_MAX = 24, DIAG_ROWS = 11 };
 
 typedef struct {
     lv_obj_t *hero;
@@ -120,6 +121,14 @@ typedef struct {
     lv_obj_t *sc_empty_body;
     lv_obj_t *next;
     lv_obj_t *next_tx;
+    lv_obj_t *diag_btn;
+    lv_obj_t *diag_tx;
+    lv_obj_t *details;
+    lv_obj_t *details_tx;
+    lv_obj_t *diag;
+    lv_obj_t *diag_title;
+    lv_obj_t *diag_k[DIAG_ROWS];
+    lv_obj_t *diag_v[DIAG_ROWS];
     lv_obj_t *hit[HIT_N];
     int n_tiles;
 } widgets_t;
@@ -1281,10 +1290,17 @@ static enum zk_target_id wid_of(const lv_obj_t *o)
         return g_paused ? ZK_TARGET_RESUME : ZK_TARGET_PAUSE;
     }
     if (o == g_w.sched_btn) {
-        return g_screen == ZK_SCREEN_SCHEDULES ? ZK_TARGET_HOME : ZK_TARGET_SCHEDULES;
+        return (g_screen == ZK_SCREEN_SCHEDULES || g_screen == ZK_SCREEN_DIAGNOSTICS) ? ZK_TARGET_HOME
+                                                                                       : ZK_TARGET_SCHEDULES;
     }
     if (o == g_w.next) {
         return ZK_TARGET_SCHED_NEXT;
+    }
+    if (o == g_w.diag_btn) {
+        return ZK_TARGET_DIAG;
+    }
+    if (o == g_w.details) {
+        return ZK_TARGET_DETAILS;
     }
     if (o == g_w.stop) {
         return ZK_TARGET_STOP;
@@ -1333,10 +1349,11 @@ static int sheet_kind_of(enum zk_screen screen)
     }
 }
 
-/* Hero, rain, and tiles hide under a confirm sheet and under the schedules list. */
+/* Hero, rain, and tiles hide under a confirm sheet, the schedules list, and diagnostics. */
 static int top_covered(void)
 {
-    return sheet_kind_of(g_screen) != ZK_SHEET_NONE || g_screen == ZK_SCREEN_SCHEDULES;
+    return sheet_kind_of(g_screen) != ZK_SHEET_NONE || g_screen == ZK_SCREEN_SCHEDULES ||
+           g_screen == ZK_SCREEN_DIAGNOSTICS;
 }
 
 static int unreachable_of(const zk_snapshot_t *s)
@@ -1506,8 +1523,11 @@ static void apply_id(enum zk_target_id id)
         g_screen = ZK_SCREEN_SHEET_STOP_STATION;
         break;
     case ZK_TAP_OPEN_STOP_ALL:
-        g_under = g_screen == ZK_SCREEN_SCHEDULES ? ZK_SCREEN_SCHEDULES : ZK_SCREEN_HOME;
+        g_under = (g_screen == ZK_SCREEN_SCHEDULES || g_screen == ZK_SCREEN_DIAGNOSTICS) ? g_screen : ZK_SCREEN_HOME;
         g_screen = ZK_SCREEN_SHEET_STOP_ALL;
+        break;
+    case ZK_TAP_OPEN_DIAG:
+        g_screen = ZK_SCREEN_DIAGNOSTICS;
         break;
     case ZK_TAP_OPEN_OVERLAP:
         g_screen = ZK_SCREEN_SHEET_OVERLAP;
@@ -1616,7 +1636,8 @@ static int pick_event(const frame_t *prev, const frame_t *now, zk_repaint_ctx_t 
         return ZK_EVT_CLOSE_FULL_SHEET;
     }
     if (prev->screen != now->screen &&
-        (prev->screen == (int)ZK_SCREEN_SCHEDULES || now->screen == (int)ZK_SCREEN_SCHEDULES)) {
+        (prev->screen == (int)ZK_SCREEN_SCHEDULES || now->screen == (int)ZK_SCREEN_SCHEDULES ||
+         prev->screen == (int)ZK_SCREEN_DIAGNOSTICS || now->screen == (int)ZK_SCREEN_DIAGNOSTICS)) {
         return ZK_EVT_SCHEDULES;
     }
     if (prev->screen != now->screen) {
@@ -1965,6 +1986,8 @@ static void apply_hero(void)
         int label_gap = 8;
         int guard = 0;
         int hero_bottom = ZK_HERO_H - 4;
+        int details_on = g_screen == ZK_SCREEN_HOME && h->style == ZK_HERO_OFFLINE;
+        int details_top = ZK_DETAILS_Y - (ZK_HERO_Y + 2);
         while (guard < 8) {
             int bottom;
             int y_time;
@@ -1985,7 +2008,11 @@ static void apply_hero(void)
             if (sub_on) {
                 bottom = y_sub + sub_h;
             }
-            limit = (h->rain && !g_rain_yield) ? rain_top : hero_bottom;
+            limit = (h->rain && !g_rain_yield && !details_on) ? rain_top : hero_bottom;
+            /* Details sits on the rain row. Keep the copy above that button. */
+            if (details_on && details_top < limit) {
+                limit = details_top;
+            }
             if (bottom <= limit) {
                 break;
             }
@@ -1997,8 +2024,8 @@ static void apply_hero(void)
                 guard++;
                 continue;
             }
-            if (h->rain && !g_rain_yield) {
-                /* Rain yields before the ends/next line. */
+            if (h->rain && !g_rain_yield && !details_on) {
+                /* Rain yields before the ends/next line. Offline keeps it beside Details. */
                 g_rain_yield = 1;
                 guard++;
                 continue;
@@ -2023,7 +2050,12 @@ static void apply_hero(void)
              * fit above the time. The label still holds the full string. */
             {
                 int y0 = 18 + label_h + label_gap + lead;
-                int room = ((h->rain && !g_rain_yield) ? rain_top : hero_bottom) - y0;
+                int room_lim = (h->rain && !g_rain_yield && !details_on) ? rain_top : hero_bottom;
+                int room;
+                if (details_on && details_top < room_lim) {
+                    room_lim = details_top;
+                }
+                room = room_lim - y0;
                 int lh = (int)lv_font_get_line_height(hf);
                 int lines;
                 int whole;
@@ -2079,15 +2111,31 @@ static void apply_rain(void)
 {
     /* Hidden when the hero needed the rain row for the ends/next line. */
     int show_it = g_view.hero.rain && !top_covered() && !g_rain_yield;
+    int details = g_screen == ZK_SCREEN_HOME && g_view.hero.style == ZK_HERO_OFFLINE;
+    int rx = ZK_RAIN_X;
+    int rw = ZK_RAIN_W;
     int inner;
     int fw;
     show(g_w.rain, show_it);
     if (!show_it) {
         return;
     }
+    /* Offline Details covers the left of the rain row. Shift right, still inside the old rect. */
+    if (details) {
+        rx = ZK_DETAILS_X + ZK_DETAILS_W + ZK_GAP_MIN;
+        rw = (ZK_RAIN_X + ZK_RAIN_W) - rx;
+        if (rw < 60) {
+            rw = 60;
+        }
+    }
+    place(g_w.rain, rx, ZK_RAIN_Y, rw, ZK_RAIN_H);
+    place(g_w.rain_tx, 0, 0, rw, 22);
+    place(g_w.rain_meter, 0, 26, rw, 10);
+    place(g_w.rain_0, 0, 40, 40, 20);
+    place(g_w.rain_1, rw - 60, 40, 60, 20);
     set_tracked(g_w.rain_tx, g_view.hero.rain_text, 0);
     /* Plum: 2 px border + 2 px gap on both sides (screen x 44..363). Light keeps its old cap. */
-    inner = ZK_RAIN_TRACK - (g_view.hero.style == ZK_HERO_PAUSED ? 8 : 4);
+    inner = rw - (g_view.hero.style == ZK_HERO_PAUSED ? 8 : 4);
     if (inner < 1) {
         inner = 1;
     }
@@ -2446,7 +2494,7 @@ static void apply_bar(const zk_layout_rects *L)
     clickable(g_w.stop, listed(ZK_TARGET_STOP));
 
     {
-        int on_list = g_screen == ZK_SCREEN_SCHEDULES;
+        int on_list = g_screen == ZK_SCREEN_SCHEDULES || g_screen == ZK_SCREEN_DIAGNOSTICS;
         /* Offline with nothing cached dims Schedules. A sheet does not. */
         int dim = g_lin.offline && !g_lin.sched_cached && !on_list;
         const char *word = on_list ? ZK_WORD_HOME : ZK_WORD_SCHEDULES;
@@ -2673,10 +2721,18 @@ enum {
 
 static int sched_w(int abs_y, int line_h, int next_on)
 {
-    if (next_on && abs_y + line_h > SCHED_NEXT_CLEAR) {
-        return SCHED_W_NEXT;
+    int w = SCHED_W;
+    /* Text origin is the sheet content edge plus SCHED_X. Stop before the Diagnostics control. */
+    if (abs_y < ZK_DIAG_BTN_Y + ZK_DIAG_BTN_H && abs_y + line_h > ZK_DIAG_BTN_Y) {
+        int cap = ZK_DIAG_BTN_X - ZK_GAP_MIN - (SCHED_ORG + SCHED_X);
+        if (cap < w) {
+            w = cap;
+        }
     }
-    return SCHED_W;
+    if (next_on && abs_y + line_h > SCHED_NEXT_CLEAR && SCHED_W_NEXT < w) {
+        w = SCHED_W_NEXT;
+    }
+    return w;
 }
 
 static void apply_sched(const zk_layout_rects *L)
@@ -2785,18 +2841,15 @@ static void apply_sched(const zk_layout_rects *L)
         set_tracked(g_w.sc_empty_body, sc->empty_body, 0);
         place(g_w.sc_empty_body, SCHED_X, 88, SCHED_W, SCHED_META_H);
     }
-    use_font(g_w.sc_note, &zk_font_r_22, 0);
-    text_color(g_w.sc_note, COL_MUTED);
-    lv_label_set_long_mode(g_w.sc_note, LV_LABEL_LONG_WRAP);
-    if (sc->n_rows == 0) {
+    /* Pinned beside Diagnostics. x=0 is the sheet content edge (absolute 18), so the line fits. */
+    {
+        int note_y = ZK_DIAG_BTN_Y + (ZK_DIAG_BTN_H - SCHED_META_H) / 2 - SCHED_ORG;
+        int note_w = ZK_DIAG_BTN_X - ZK_GAP_MIN - SCHED_ORG;
+        use_font(g_w.sc_note, &zk_font_m_18, 0);
+        text_color(g_w.sc_note, COL_MUTED);
+        lv_label_set_long_mode(g_w.sc_note, LV_LABEL_LONG_CLIP);
         set_tracked(g_w.sc_note, sc->note, 0);
-        place(g_w.sc_note, SCHED_X, 188, SCHED_W, SCHED_META_H);
-    } else {
-        char note[160];
-        int note_w = sched_w(abs_y, SCHED_META_H, sc->next_on);
-        ellipsize_line(note, sizeof note, sc->note, &zk_font_r_22, 0, note_w);
-        set_tracked(g_w.sc_note, note[0] ? note : sc->note, strstr(note, ZK_TEXT_ELLIPSIS) != NULL);
-        place(g_w.sc_note, SCHED_X, abs_y - SCHED_ORG, note_w, SCHED_META_H);
+        place(g_w.sc_note, 0, note_y, note_w, SCHED_META_H);
     }
     show(g_w.sc_note, 1);
     show(g_w.next, sc->next_on);
@@ -2810,6 +2863,113 @@ static void apply_sched(const zk_layout_rects *L)
     }
 }
 
+static const char *diag_key(int i)
+{
+    static const char *keys[] = {"Wi-Fi", "Signal", "Link rate", "Address", "Gateway", "Loopback",
+                                 "LAN",   "Last poll", "Uptime", "Kiosk",   "Daemon"};
+    if (i < 0 || i >= DIAG_ROWS) {
+        return "";
+    }
+    return keys[i];
+}
+
+static const char *diag_value(const zk_diag_view_t *v, int i)
+{
+    if (!v) {
+        return "";
+    }
+    switch (i) {
+    case 0:
+        return v->wifi;
+    case 1:
+        return v->signal;
+    case 2:
+        return v->rate;
+    case 3:
+        return v->address;
+    case 4:
+        return v->gateway;
+    case 5:
+        return v->loopback;
+    case 6:
+        return v->lan;
+    case 7:
+        return v->last_poll;
+    case 8:
+        return v->uptime;
+    case 9:
+        return v->kiosk_ver;
+    case 10:
+        return v->daemon_ver;
+    default:
+        return "";
+    }
+}
+
+/* Read-only. No buttons on the sheet. The bar still has Home, Pause or Resume, and STOP. */
+static void apply_diag(void)
+{
+    int on_btn = g_screen == ZK_SCREEN_SCHEDULES;
+    int on = g_screen == ZK_SCREEN_DIAGNOSTICS;
+    zk_diag_view_t view;
+    int ready = 0;
+    int i;
+    show(g_w.diag_btn, on_btn);
+    show(g_w.diag, on);
+    if (on_btn && g_w.diag_btn) {
+        place(g_w.diag_btn, ZK_DIAG_BTN_X, ZK_DIAG_BTN_Y, ZK_DIAG_BTN_W, ZK_DIAG_BTN_H);
+        paint_box(g_w.diag_btn, COL_CREAM, COL_LINE, 2, 16, LV_BORDER_SIDE_FULL);
+        use_font(g_w.diag_tx, &zk_font_m_18, 0);
+        text_color(g_w.diag_tx, COL_INK);
+        set_tracked(g_w.diag_tx, ZK_WORD_DIAGNOSTICS, 0);
+        center_pair(g_w.diag_btn, NULL, 0, 0, g_w.diag_tx, 0);
+        clickable(g_w.diag_btn, listed(ZK_TARGET_DIAG));
+    }
+    if (!on) {
+        return;
+    }
+    zk_diag_live_copy(&view, &ready);
+    place(g_w.diag, ZK_SHEET_X, ZK_SHEET_Y, ZK_SHEET_W, ZK_SHEET_H);
+    paint_box(g_w.diag, COL_CREAM, COL_LINE, 2, 16, LV_BORDER_SIDE_FULL);
+    clickable(g_w.diag, 1);
+    use_font(g_w.diag_title, &zk_font_sb_18, 1);
+    text_color(g_w.diag_title, COL_LABEL);
+    set_tracked(g_w.diag_title, ZK_DIAG_READ, 0);
+    place(g_w.diag_title, 20, 14, 728, 22);
+    show(g_w.diag_title, 1);
+    for (i = 0; i < DIAG_ROWS; i++) {
+        const char *val = ready ? diag_value(&view, i) : "Checking";
+        int y = 44 + i * 24;
+        use_font(g_w.diag_k[i], &zk_font_m_18, 0);
+        text_color(g_w.diag_k[i], COL_MUTED);
+        set_tracked(g_w.diag_k[i], diag_key(i), 0);
+        place(g_w.diag_k[i], 20, y, 168, 22);
+        show(g_w.diag_k[i], 1);
+        use_font(g_w.diag_v[i], &zk_font_r_20, 0);
+        text_color(g_w.diag_v[i], COL_INK);
+        set_tracked(g_w.diag_v[i], val && val[0] ? val : "Checking", 0);
+        place(g_w.diag_v[i], 200, y, 540, 22);
+        show(g_w.diag_v[i], 1);
+    }
+}
+
+/* Shown only while the hero headline is "Can't reach controller". */
+static void apply_details(void)
+{
+    int on = g_screen == ZK_SCREEN_HOME && g_view.hero.style == ZK_HERO_OFFLINE;
+    show(g_w.details, on);
+    if (!on || !g_w.details) {
+        return;
+    }
+    place(g_w.details, ZK_DETAILS_X, ZK_DETAILS_Y, ZK_DETAILS_W, ZK_DETAILS_H);
+    paint_box(g_w.details, COL_CREAM, COL_LINE, 2, 16, LV_BORDER_SIDE_FULL);
+    use_font(g_w.details_tx, &zk_font_m_18, 0);
+    text_color(g_w.details_tx, COL_INK);
+    set_tracked(g_w.details_tx, ZK_WORD_DETAILS, 0);
+    center_pair(g_w.details, NULL, 0, 0, g_w.details_tx, 0);
+    clickable(g_w.details, listed(ZK_TARGET_DETAILS));
+}
+
 static void sync_hits(void)
 {
     int i;
@@ -2821,6 +2981,8 @@ static void sync_hits(void)
     g_w.hit[ZK_TARGET_SCHEDULES] = g_w.sched_btn;
     g_w.hit[ZK_TARGET_HOME] = g_w.sched_btn;
     g_w.hit[ZK_TARGET_SCHED_NEXT] = g_w.next;
+    g_w.hit[ZK_TARGET_DIAG] = g_w.diag_btn;
+    g_w.hit[ZK_TARGET_DETAILS] = g_w.details;
     g_w.hit[ZK_TARGET_MINUS] = g_w.minus;
     g_w.hit[ZK_TARGET_PLUS] = g_w.plus;
     g_w.hit[ZK_TARGET_CANCEL] = g_w.cancel;
@@ -2969,6 +3131,35 @@ static void build_tree(lv_obj_t *scr)
     show(g_w.next, 0);
     show(g_w.sched, 0);
 
+    g_w.diag_btn = make_box(scr);
+    listen(g_w.diag_btn);
+    mark_lab("diag_word", 0);
+    g_w.diag_tx = make_label(g_w.diag_btn, &zk_font_m_18, COL_INK);
+    lv_label_set_long_mode(g_w.diag_tx, LV_LABEL_LONG_CLIP);
+    show(g_w.diag_btn, 0);
+
+    g_w.diag = make_box(scr);
+    listen(g_w.diag);
+    mark_lab("diag_title", 0);
+    g_w.diag_title = make_label(g_w.diag, &zk_font_sb_18, COL_LABEL);
+    lv_label_set_long_mode(g_w.diag_title, LV_LABEL_LONG_CLIP);
+    for (i = 0; i < DIAG_ROWS; i++) {
+        mark_lab_n("diag_k", i, 0);
+        g_w.diag_k[i] = make_label(g_w.diag, &zk_font_m_18, COL_MUTED);
+        lv_label_set_long_mode(g_w.diag_k[i], LV_LABEL_LONG_CLIP);
+        mark_lab_n("diag_v", i, 0);
+        g_w.diag_v[i] = make_label(g_w.diag, &zk_font_r_20, COL_INK);
+        lv_label_set_long_mode(g_w.diag_v[i], LV_LABEL_LONG_CLIP);
+    }
+    show(g_w.diag, 0);
+
+    g_w.details = make_box(scr);
+    listen(g_w.details);
+    mark_lab("details_word", 0);
+    g_w.details_tx = make_label(g_w.details, &zk_font_m_18, COL_INK);
+    lv_label_set_long_mode(g_w.details_tx, LV_LABEL_LONG_CLIP);
+    show(g_w.details, 0);
+
     g_w.sheet = make_box(scr);
     listen(g_w.sheet);
     mark_lab("sheet_label", 0);
@@ -3041,6 +3232,8 @@ static void paint(void)
     apply_bar(&L);
     apply_sched(&L);
     apply_sheet(&L);
+    apply_diag();
+    apply_details();
     sync_hits();
     for (i = 1; i < HIT_N; i++) {
         if (g_w.hit[i]) {
@@ -3438,6 +3631,7 @@ void zk_ui_tick(void)
     g_lin.paused = paused;
     g_lin.offline = unreachable;
     g_lin.stop_pending = g_view.hero.style == ZK_HERO_STOP_PENDING ? 1 : 0;
+    g_lin.details = g_view.hero.style == ZK_HERO_OFFLINE ? 1 : 0;
     g_lin.overlap = g_view.overlap;
     g_lin.minutes = g_minutes;
     g_lin.sched_cached = g_snap.have_schedules ? 1 : 0;

@@ -6,7 +6,7 @@
 #include <stdint.h>
 
 #define ZK_DEBOUNCE_MS 300
-/* No touch for this long leaves Schedules and every sheet, including Stop all. */
+/* No touch for this long leaves Schedules, Diagnostics, and every sheet, including Stop all. */
 #define ZK_IDLE_HOME_MS 60000
 /* Next cancel POST starts no earlier than this after the previous one started. */
 #define ZK_STOP_RETRY_MS 2000
@@ -26,7 +26,8 @@ typedef enum {
     ZK_TAP_SUBMIT_RESUME,
     ZK_TAP_OPEN_SCHEDULES,
     ZK_TAP_HOME,
-    ZK_TAP_SCHED_NEXT
+    ZK_TAP_SCHED_NEXT,
+    ZK_TAP_OPEN_DIAG
 } zk_tap_effect_t;
 
 typedef struct {

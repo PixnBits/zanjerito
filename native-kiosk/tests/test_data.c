@@ -21,6 +21,7 @@ typedef struct {
     int stop;
     int delay_ms;
     int kiosk_404;
+    int kiosk_fail;
     pthread_mutex_t mu;
     int n_kiosk;
     int n_status;
@@ -299,6 +300,23 @@ static void *stub_main(void *arg)
         zk_str_copy(s->last_body, sizeof s->last_body, body);
         if (req_is(req, "GET", "/api/kiosk")) {
             s->n_kiosk++;
+            if (s->kiosk_fail) {
+                pthread_mutex_unlock(&s->mu);
+                {
+                    const char *body500 = "{}";
+                    char hdr[192];
+                    int m = snprintf(hdr, sizeof hdr,
+                                     "HTTP/1.0 500 Internal Server Error\r\nContent-Type: application/json\r\n"
+                                     "Content-Length: %zu\r\nConnection: close\r\n\r\n",
+                                     strlen(body500));
+                    if (!__atomic_load_n(&s->stop, __ATOMIC_ACQUIRE) && m > 0) {
+                        send_all(cfd, hdr, (size_t)m);
+                        send_all(cfd, body500, strlen(body500));
+                    }
+                    close(cfd);
+                    continue;
+                }
+            }
             if (s->kiosk_404) {
                 pthread_mutex_unlock(&s->mu);
                 {
@@ -826,6 +844,44 @@ static void test_get_does_not_block(void)
     stub_stop(&s);
 }
 
+/* One failed /api/kiosk poll marks the controller unreachable. A later poll is not required. */
+static void test_one_miss_unreachable(void)
+{
+    stub_t s;
+    zk_app_t app;
+    zk_snapshot_t snap;
+    counts_t c;
+    char base[64];
+    int i;
+    int64_t t0;
+
+    TCHECK(setenv("ZK_POLL_MS_STATUS", "5000", 1) == 0, "setenv");
+    TCHECK(stub_start(&s, 0) == 0, "stub");
+    s.kiosk_fail = 1;
+    snprintf(base, sizeof base, "http://127.0.0.1:%d", s.port);
+    memset(&app, 0, sizeof app);
+    app.api = base;
+    t0 = now_ms();
+    TCHECK(zk_data_start(&app) == 0, "start");
+    memset(&snap, 0, sizeof snap);
+    for (i = 0; i < 100; i++) {
+        zk_data_get(&snap);
+        stub_counts(&s, &c);
+        if (c.n_kiosk >= 1 && snap.api_state == ZK_API_UNREACHABLE) {
+            break;
+        }
+        usleep(20000);
+    }
+    stub_counts(&s, &c);
+    zk_data_get(&snap);
+    TEQ_I(c.n_kiosk, 1);
+    TEQ_I(snap.api_state, ZK_API_UNREACHABLE);
+    TEQ_I(snap.have_kiosk, 0);
+    TCHECK(now_ms() - t0 < 2000, "one miss took %ld ms", (long)(now_ms() - t0));
+    zk_data_stop();
+    stub_stop(&s);
+}
+
 static void test_kiosk_404(void)
 {
     stub_t s;
@@ -868,6 +924,7 @@ int main(void)
     test_fixture();
     test_actions();
     test_get_does_not_block();
+    test_one_miss_unreachable();
     test_kiosk_404();
     return zk_test_report("test_data");
 }
