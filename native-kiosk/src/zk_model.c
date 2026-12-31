@@ -4,6 +4,7 @@
 #include "zk_text.h"
 
 #include <ctype.h>
+#include <stdio.h>
 #include <string.h>
 
 void zk_str_copy(char *dst, size_t cap, const char *src)
@@ -769,8 +770,16 @@ static int parse_stations_arr(const cJSON *arr, zk_kiosk_t *out)
         if (parse_soil_percent(it, &st->soil_percent) != 0) {
             return -1;
         }
-        if (!st->id[0] && !st->title[0]) {
-            continue;
+        if (!st->title[0]) {
+            if (st->id[0]) {
+                zk_str_copy(st->title, sizeof st->title, st->id);
+            } else {
+                const char *title = cJSON_GetStringValue(jobj(it, "title"));
+                if (!title || !title[0]) {
+                    continue;
+                }
+                snprintf(st->title, sizeof st->title, "Station %d", out->n_stations + 1);
+            }
         }
         out->n_stations++;
     }
